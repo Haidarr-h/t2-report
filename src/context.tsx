@@ -11,6 +11,11 @@ export interface Ctx {
   rememberMe: (name: string) => void;
   mutate: (fn: (db: DB) => void) => Promise<void>;
   toast: (msg: string) => void;
+  /** Global search (top bar). */
+  q: string;
+  setQ: (q: string) => void;
+  openIssue: (id: string) => void;
+  newIssue: () => void;
 }
 
 export const AppCtx = createContext<Ctx | null>(null);

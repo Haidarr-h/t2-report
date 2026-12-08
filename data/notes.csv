@@ -1,9 +1,9 @@
 id,item_id,created_at,date_precision,shift,author,kind,body
-a098f932e303,c30986eeba76,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+a098f932e303,c30986eeba76,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 3d92534edebd,c30986eeba76,2026-12-08T12:50:05+07:00,unknown,S1,import,import,Kalau ada deployment jangan lupa infoin untuk di pindahkan menjadi long suite
-bc73302be6ab,1bb9cc695ab0,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+bc73302be6ab,1bb9cc695ab0,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 a52a80de749f,1bb9cc695ab0,2026-11-30T00:00:00+07:00,day,S3,import,import,"CRQ setup automation done, next masih pantau dulu. Nextnya lagi rotate passowrd"
-41116f4afa11,1333f42e7c29,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+41116f4afa11,1333f42e7c29,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 1609958cd6e2,1333f42e7c29,2026-11-20T00:00:00+07:00,unknown,S3,import,import,"Sudah ada alert OOM Kill lagi, sudah kita infokan ke irene di email"
 3b8f31c82ead,1333f42e7c29,2026-11-20T00:00:00+07:00,day,S3,import,import,"irene udah deploy, tapi memorynya masih spike"
 30e99d7f8da5,1333f42e7c29,2026-11-20T00:00:00+07:00,unknown,S3,import,import,"Pertanyaan mba irene , sudah dijawab mas zun 20 Nov"
@@ -12,7 +12,7 @@ a468c98176ac,1333f42e7c29,2026-11-20T00:00:00+07:00,day,S3,import,import,"sudah 
 fa2ea05824c9,1333f42e7c29,2026-11-20T00:00:00+07:00,unknown,S3,import,import,mas Ridho udah bales tp masih protect
 0adb1e372129,1333f42e7c29,2026-11-20T00:00:00+07:00,unknown,S3,import,import,"Sudah dikonfirmasi mba irene ada load test minggu depan setelah deployment, menunggu update mas ridho"
 ff3cde518172,1333f42e7c29,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-c48382a23d14,c0c97fc707c4,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+c48382a23d14,c0c97fc707c4,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 e6281cecbc6f,c0c97fc707c4,2026-11-20T00:00:00+07:00,unknown,S3,import,import,"Baru di Follow up karena alert nya recur, menunggu jawaban dari app owner"
 2620d162a517,c0c97fc707c4,2026-11-20T00:00:00+07:00,unknown,S3,import,import,Akan dilakukan development minggu ini (W46)
 7ab570e216a6,c0c97fc707c4,2026-11-20T00:00:00+07:00,day,S3,import,import,"udah difu, error masih ada"
@@ -23,7 +23,7 @@ b004b4aa8848,c0c97fc707c4,2026-11-20T00:00:00+07:00,unknown,S3,import,import,"In
 dfd8d5407943,c0c97fc707c4,2026-11-20T00:00:00+07:00,unknown,S3,import,import,Info dari mas ryan anthony akan deployment malam ini untuk fixingnya
 a631ec60b99b,c0c97fc707c4,2026-12-02T00:00:00+07:00,day,S3,import,import,sudah fu
 12a947dd76f7,c0c97fc707c4,2026-12-02T00:00:00+07:00,unknown,S3,import,import,Mas vido sedang konfirmasi ke mas ridho akan di fix di 10 DES
-eb14350b6a9e,4aa8ca95bf1f,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+eb14350b6a9e,4aa8ca95bf1f,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 9d7f75b292d0,4aa8ca95bf1f,2026-11-23T00:00:00+07:00,unknown,S3,import,import,Baru up ke app owner
 0616a7eeb7db,4aa8ca95bf1f,2026-11-23T00:00:00+07:00,unknown,S3,import,import,Sudah di up ke jira 10 nov
 c342876da7b3,4aa8ca95bf1f,2026-11-23T00:00:00+07:00,unknown,S3,import,import,Sudah terdaftar di Jira DTH-52
@@ -33,22 +33,22 @@ c342876da7b3,4aa8ca95bf1f,2026-11-23T00:00:00+07:00,unknown,S3,import,import,Sud
 c0beb7e2cc99,4aa8ca95bf1f,2026-11-25T00:00:00+07:00,unknown,S3,import,import,Balas email by Haidar
 932f093c6712,4aa8ca95bf1f,2026-11-25T00:00:00+07:00,unknown,S3,import,import,Tunggu balasan pak eddyson
 69009e67ba0b,4aa8ca95bf1f,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-da6a6d04d273,904c15c5fdfe,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+da6a6d04d273,904c15c5fdfe,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 3d903297d9de,904c15c5fdfe,2026-12-08T00:00:00+07:00,unknown,S3,import,import,"Findings sudah dikirim ke XL, dibalas Pak Nirwan: aplikasi milik tim ESS. Email balasan dari XL terenkripsi, sudah diminta kirim ulang tanpa proteksi"
 07e5e873fdc5,904c15c5fdfe,2026-12-08T00:00:00+07:00,unknown,S3,import,import,"Lagi di fixing sm team, nanti di update"
 04e71a3ba944,904c15c5fdfe,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-930d8fd9f634,0a78a5999d6d,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+930d8fd9f634,0a78a5999d6d,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 c7b40d4eaf91,0a78a5999d6d,2026-12-08T12:50:05+07:00,unknown,S1,import,import,berada di sisi WCT team
-e8f6e9ad3938,b1619410b86c,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+e8f6e9ad3938,b1619410b86c,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 f58acbbb89f9,b1619410b86c,2026-12-08T12:50:05+07:00,unknown,S1,import,import,berada di sisi WCT team
-9c2e74f4fa22,51225924d45d,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+9c2e74f4fa22,51225924d45d,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 332d336ba63f,51225924d45d,2026-12-08T12:50:05+07:00,unknown,S1,import,import,"di fu mas irsyad, masih ada temuan OOMKilled setelah eksekusi CRQCRQ000000011958 tgl 5 November"
 da5bdb1467ea,51225924d45d,2026-12-08T12:50:05+07:00,unknown,S1,import,import,lagi fixing dari QA team pak kusnadi
-a473213c9c5c,6a7bc0cf9fba,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+a473213c9c5c,6a7bc0cf9fba,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 0b95a82b141d,6a7bc0cf9fba,2026-12-04T00:00:00+07:00,unknown,S3,import,import,Team sedang discuss
 1eb87998ba5d,6a7bc0cf9fba,2026-12-04T00:00:00+07:00,day,S3,import,import,sudah fu
 9b89192a6cc5,6a7bc0cf9fba,2026-12-04T00:00:00+07:00,unknown,S3,import,import,di team jatelindo
-77e42f459afc,5cdff8bc3c99,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+77e42f459afc,5cdff8bc3c99,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 c2a5629bbe13,5cdff8bc3c99,2026-11-24T00:00:00+07:00,unknown,S3,import,import,Dari mas ananta sudah mengubah config di UAT
 67fcae85da12,5cdff8bc3c99,2026-11-24T00:00:00+07:00,unknown,S3,import,import,Pak reza minta CRQ dan Hasil di UATnya
 57f23caaa07d,5cdff8bc3c99,2026-11-24T00:00:00+07:00,unknown,S3,import,import,"Before Raise CRQ, lagi minta mas adrian untuk load test karena UAT ga sama dengan prod jadi kita ga tahu growth memorynya"
@@ -57,10 +57,10 @@ eb2d40fd18d1,5cdff8bc3c99,2026-11-24T00:00:00+07:00,unknown,S3,import,import,SR 
 01896f5c574c,5cdff8bc3c99,2026-11-24T00:00:00+07:00,unknown,S3,import,import,Config di UAT sudah diubah; Pak reza minta CRQ dan hasil UAT-nya
 142263752bd8,5cdff8bc3c99,2026-11-24T00:00:00+07:00,unknown,S3,import,import,"Sebelum CRQ, minta mas adrian load test (UAT tidak sama dengan prod); 24 Nov pertanyaan stress test sudah dijawab"
 1c8181e3c482,5cdff8bc3c99,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-8a974bfd29d0,223c30b7fcd3,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+8a974bfd29d0,223c30b7fcd3,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 2f9e080b19a5,223c30b7fcd3,2026-12-08T00:00:00+07:00,unknown,S3,import,import,"Sudah FU Renauldi soal hygiene deployment (pindah reactivation ke genprio-bss) dan error /grh/user/login; FU terakhir 23 Nov, menunggu balasan"
 429f6d6b7358,223c30b7fcd3,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-0908379e809c,b7979eec1d36,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+0908379e809c,b7979eec1d36,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 374c85e4c5b8,b7979eec1d36,2026-12-08T00:00:00+07:00,unknown,S3,import,import,"sudah di fu ke app owner dan pak reza fandini, menunggu balasan"
 50c4b492a8d8,b7979eec1d36,2026-12-08T00:00:00+07:00,unknown,S3,import,import,Update dari mas rere mengenai oomkill 3 nov
 5a279e471628,b7979eec1d36,2026-12-08T00:00:00+07:00,unknown,S3,import,import,Sudah balas respond mas reza.
@@ -70,70 +70,70 @@ a4a240bcbf21,b7979eec1d36,2026-12-08T00:00:00+07:00,unknown,S3,import,import,"MO
 70ee5b99b2f2,b7979eec1d36,2026-12-08T00:00:00+07:00,unknown,S3,import,import,"MOP done, CRQ000000012116 https://docs.google.com/spreadsheets/d/1q37EWwbrTyUc6298mjo9pIqKx1KLbtfU/edit?usp=drive_link&ouid=103419730999904624279&rtpof=true&sd=true"
 0ac195e7e0b5,b7979eec1d36,2026-12-08T00:00:00+07:00,unknown,S3,import,import,SR rolling restart done
 88c24765ad90,b7979eec1d36,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-b5785a7e7848,30899989d0cb,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+b5785a7e7848,30899989d0cb,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 3dc51b80019b,30899989d0cb,2026-12-08T00:00:00+07:00,unknown,S3,import,import,Pertanyaan Pak Agung S Sudah dijawab Raihan 26 Nov
 fd8c0ec4af84,30899989d0cb,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-368bb4a22122,3685f3a19673,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+368bb4a22122,3685f3a19673,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 5a2f478d6a6b,3685f3a19673,2026-12-08T12:50:05+07:00,unknown,S1,import,import,Ada tambahan xwg-backend-landing-page sudah diinfokan di email
 04d58e500e41,3685f3a19673,2026-12-08T12:50:05+07:00,unknown,S1,import,import,Pertanyaan mas reza terkait xwg-backend-landing-page sudah dijawab di email : Re: [Action Required] xwg-backend Pod Failed (xl-web-grosir-blue-tke-prod) | INCM-20261018-00013161
 75ab35746d65,3685f3a19673,2026-12-08T12:50:05+07:00,unknown,S1,import,import,Pertanyaan mas reza terkait xwg-backend-landing-page sudah dijawab di email
 740391b6e048,3685f3a19673,2026-12-08T12:50:05+07:00,unknown,S1,import,import,tinggal CRQ memory request W2 desember
-a83934ef5b91,139bbbe045c6,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+a83934ef5b91,139bbbe045c6,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 b494c4d92b9c,139bbbe045c6,2026-11-26T00:00:00+07:00,day,S3,import,import,Mas re loop email ke magya
 85bf835f82be,139bbbe045c6,2026-12-07T00:00:00+07:00,day,S3,import,import,sudah fu
-6552e169f7ad,20edcfdc6311,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+6552e169f7ad,20edcfdc6311,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 91f5e816647a,20edcfdc6311,2026-11-30T00:00:00+07:00,day,S3,import,import,ada deployment besok untuk fixingnya (tanggal 1 desember malem deploynya)
 b1cdfa26dd10,20edcfdc6311,2026-11-30T00:00:00+07:00,day,S3,import,import,"Fixing dari pak Dicky CR769, Sudah diinfo ada error baru TypeError: Cannot read properties of undefined (reading 'summary')"
 e3f3a5e9b6e0,20edcfdc6311,2026-12-02T00:00:00+07:00,day,S3,import,import,On check pak Dicky
 33e3a8fdab1e,20edcfdc6311,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-adbaaeb25bc7,e78130fda4ba,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+adbaaeb25bc7,e78130fda4ba,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 3c6a3523695c,e78130fda4ba,2026-12-08T00:00:00+07:00,unknown,S3,import,import,WCT Team Menunggu feedback hilmi aji
 f918e68edbd2,e78130fda4ba,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-4c599b9e86ad,4202b82f5f86,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+4c599b9e86ad,4202b82f5f86,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 c1b56412f056,4202b82f5f86,2026-12-08T00:00:00+07:00,unknown,S3,import,import,up email lagi karena instance masih menyala (harusnya shutdown tgl 17 nov) dan disk naik
 f59dc0bf3b7e,4202b82f5f86,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-bd67495bc347,e578efbc91b0,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+bd67495bc347,e578efbc91b0,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 f09f731f41f4,e578efbc91b0,2026-12-07T00:00:00+07:00,unknown,S3,import,import,Sudah di ack newXlife tim
 b4cd3eb1e5b4,e578efbc91b0,2026-12-07T00:00:00+07:00,day,S3,import,import,Pod sudah running dan error terakhir di cls di tgl 2 Desember 01.00 AM
 9ee0bd4fdeef,e578efbc91b0,2026-12-07T00:00:00+07:00,day,S3,import,import,"Check repo tidak ada perubahan/deployment, sudah fu di email konfirmasi ke app owner"
-3a3be1352c74,1124040245cd,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+3a3be1352c74,1124040245cd,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 1738eb9d77f3,1124040245cd,2026-12-07T00:00:00+07:00,day,S3,import,import,"Pak Reza sudah menjawab infonya, Step 1 Diperlukan CRQ untuk Rebuild Image tapi dari App Owner"
 f286cd1d2f89,1124040245cd,2026-12-07T00:00:00+07:00,unknown,S3,import,import,"Step 2 - Image sudah di TCR lanjut CRQ Restart Pod, 1 CRQ untuk 1 Service"
 4c053cf685de,1124040245cd,2026-12-07T00:00:00+07:00,day,S3,import,import,Feedback mas reza Sudah di jawab habibana untuk konfirmasi dari sisi BOT Jika ada yang bisa disupport
-35cda44b55a6,8f4d89ae53f7,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+35cda44b55a6,8f4d89ae53f7,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 0210f9ff326d,8f4d89ae53f7,2026-12-03T00:00:00+07:00,day,S3,import,import,"otw CRQ, tunggu approval"
 3a9725ab42c2,8f4d89ae53f7,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-6586fee9ac31,f5156299dd5f,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+6586fee9ac31,f5156299dd5f,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 5b30a5219f81,f5156299dd5f,2026-12-03T00:00:00+07:00,day,S3,import,import,Oncheck Riris hutapea
 3a69822c1744,f5156299dd5f,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-853409cc5be1,f6555741a15b,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+853409cc5be1,f6555741a15b,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 e27f4adfbd98,f6555741a15b,2026-12-07T00:00:00+07:00,unknown,S3,import,import,Baru up
 a9488d65dbaa,f6555741a15b,2026-12-07T00:00:00+07:00,unknown,S3,import,import,Sudah jawab pertanyaan pak reza
 2b98e17d7c0a,f6555741a15b,2026-12-07T00:00:00+07:00,unknown,S3,import,import,pak reza udah memberika feedback MOP
 6d2a25816bb8,f6555741a15b,2026-12-07T00:00:00+07:00,day,S3,import,import,"Approve dari Pak Reza, CCB Selasa"
-2c6c46739348,cf4154d8b361,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+2c6c46739348,cf4154d8b361,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 a57fcd50ce9c,cf4154d8b361,2026-12-05T00:00:00+07:00,unknown,S3,import,import,Baru Up
 35fb4531955d,cf4154d8b361,2026-12-05T00:00:00+07:00,unknown,S3,import,import,Retention dan SR pending informasi dari mas aji
 486644b48b55,cf4154d8b361,2026-12-05T00:00:00+07:00,day,S3,import,import,jawab mas reza
 57e30e0254b9,cf4154d8b361,2026-12-05T00:00:00+07:00,unknown,S3,import,import,Sudah coba disampaikan ke T3 untuk expansion disk dan CAM role
 bc8d5110be20,cf4154d8b361,2026-12-07T00:00:00+07:00,day,S3,import,import,sudah fu
-b2a19f6177dc,ac5e6b5885f1,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+b2a19f6177dc,ac5e6b5885f1,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 58b1ed2a168e,ac5e6b5885f1,2026-12-08T00:00:00+07:00,unknown,S3,import,import,"jawab pertanyaan pak reza, memory request sudah dinaikkan, sekarang request menaikkan cpu limit"
 42ee659372d6,ac5e6b5885f1,2026-12-08T00:00:00+07:00,unknown,S3,import,import,Jawab Mas Reza
 632172ba05c7,ac5e6b5885f1,2026-12-08T00:00:00+07:00,day,S3,import,import,sudah fu
-432d90ac6646,eac6ff341baa,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+432d90ac6646,eac6ff341baa,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 75487f6142fa,eac6ff341baa,2026-12-05T00:00:00+07:00,day,S3,import,import,email baru
 42d5538ace64,eac6ff341baa,2026-12-07T00:00:00+07:00,day,S3,import,import,Sudah Fu Email
-ed0550cbd585,5e8228595ea1,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+ed0550cbd585,5e8228595ea1,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 72d06dc21237,5e8228595ea1,2026-12-07T00:00:00+07:00,unknown,S3,import,import,Sudah di email
 46f5c882b454,5e8228595ea1,2026-12-07T00:00:00+07:00,day,S3,import,import,Sudah FU email
-fa3566e6e3ef,9c2abdf7ecb3,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+fa3566e6e3ef,9c2abdf7ecb3,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 93486e0c8703,9c2abdf7ecb3,2026-12-07T00:00:00+07:00,unknown,S3,import,import,Email baru
 ad52e964ac23,9c2abdf7ecb3,2026-12-07T00:00:00+07:00,day,S3,import,import,Sudah FU
-5e8237e67f92,4cad8dc83cd3,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+5e8237e67f92,4cad8dc83cd3,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 d2c20f42405b,4cad8dc83cd3,2026-12-08T12:50:05+07:00,unknown,S1,import,import,Email baru
-1d74f8111d15,c1a8bca40e6b,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+1d74f8111d15,c1a8bca40e6b,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 8305c42c1da1,c1a8bca40e6b,2026-12-08T12:50:05+07:00,unknown,S1,import,import,Email baru
-9ec034b90a4f,9d6c3ff8f946,2026-12-08T12:50:05+07:00,exact,S1,import,system,Item dibuat
+9ec034b90a4f,9d6c3ff8f946,2026-12-08T12:50:05+07:00,exact,S1,import,system,Issue created
 3c80f579dfe8,9d6c3ff8f946,2026-12-08T12:50:05+07:00,unknown,S1,import,import,Email baru
 f44ed465ac49,c30986eeba76,2026-12-08T13:19:44+07:00,exact,S1,Haidar,note,sudah follow up

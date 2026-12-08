@@ -43,7 +43,11 @@ Notes are a mix of Bahasa Indonesia and English.
 
 ## Current scope (decided 2026-12-08)
 
-The user wants the app **as simple as possible**: one screen with a list of issues (Open / Closed).
+The user wants the app **as simple as possible**. The layout has a sidebar with exactly two menus (styled like the team's other internal tool):
+- **Dashboard:** stat cards (open, needs follow-up, updated today, closed this month), latest updates, needs-follow-up list.
+- **Work items:** a table of issues, with tabs Open / Needs follow-up / Raised by me / Closed / All.
+
+The issue flow:
 - **New issue:** email subject, ticket no., raised by.
 - **Issue view:** add a timeline update (with author), edit subject or ticket, close or reopen.
 

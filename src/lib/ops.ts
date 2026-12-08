@@ -40,7 +40,7 @@ export function createItem(db: DB, input: { subject: string; ticket_id: string; 
     closed_at: '',
     closed_by: '',
   });
-  addNote(db, id, { author: input.raised_by, kind: 'system', body: 'Issue dibuat' });
+  addNote(db, id, { author: input.raised_by, kind: 'system', body: 'Issue created' });
   return id;
 }
 
@@ -63,7 +63,7 @@ export function closeItem(db: DB, id: string, author: string): void {
   item.status = 'closed';
   item.closed_at = wibIso();
   item.closed_by = author;
-  addNote(db, id, { author, kind: 'system', body: 'Issue ditutup' });
+  addNote(db, id, { author, kind: 'system', body: 'Issue closed' });
 }
 
 export function reopenItem(db: DB, id: string, author: string): void {
@@ -72,7 +72,7 @@ export function reopenItem(db: DB, id: string, author: string): void {
   item.status = 'open';
   item.closed_at = '';
   item.closed_by = '';
-  addNote(db, id, { author, kind: 'system', body: 'Issue dibuka lagi' });
+  addNote(db, id, { author, kind: 'system', body: 'Issue reopened' });
 }
 
 /** An open issue with the same ticket number, to warn before creating a duplicate. */

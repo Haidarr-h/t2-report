@@ -3,9 +3,23 @@ import { AppCtx, type Ctx } from './context';
 import { browserBackend, detectServer, detectStaticData, emptyDB, initStorage, loadDB, mutateDB, serverBackend, staticBackend, type Backend } from './lib/storage';
 import { getTheme, setTheme, type ThemePref } from './lib/theme';
 import type { DB } from './lib/types';
-import Board from './components/Board';
+import Sidebar, { PAGES, type Page } from './components/Sidebar';
+import Dashboard from './components/Dashboard';
+import WorkItems, { type View } from './components/WorkItems';
+import IssueDrawer from './components/IssueDrawer';
+import IssueForm from './components/IssueForm';
+import { IconPlus, IconSearch } from './components/Icons';
 
 const POLL_MS = 20_000;
+const VIEWS: View[] = ['open', 'stale', 'mine', 'closed', 'all'];
+
+/** #dashboard | #work-items | #work-items/<view> */
+function readRoute(): { page: Page; view: View } {
+  const [p, v] = location.hash.slice(1).split('/');
+  const page: Page = p === 'work-items' ? 'work-items' : 'dashboard';
+  const view = (VIEWS as string[]).includes(v) ? (v as View) : 'open';
+  return { page, view };
+}
 
 export default function App() {
   const [backend, setBackend] = useState<Backend | null>(null);
@@ -15,6 +29,16 @@ export default function App() {
   const [error, setError] = useState('');
   const [toastMsg, setToastMsg] = useState('');
   const [theme, setThemeState] = useState<ThemePref>(getTheme);
+  const [route, setRoute] = useState(readRoute);
+  const [q, setQ] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    const onHash = () => setRoute(readRoute());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   const connect = useCallback(async (b: Backend) => {
     await initStorage(b);
@@ -84,36 +108,76 @@ export default function App() {
     }
   }, []);
 
-  if (!backend) return <div className="loading muted">{error || 'Memuat data…'}</div>;
+  if (!backend) return <div className="loading muted">{error || 'Loading data…'}</div>;
 
-  const ctx: Ctx = { db, backend, now, me, rememberMe, mutate, toast };
+  const ctx: Ctx = {
+    db,
+    backend,
+    now,
+    me,
+    rememberMe,
+    mutate,
+    toast,
+    q,
+    setQ,
+    openIssue: setOpenId,
+    newIssue: () => setCreating(true),
+  };
+  const pageLabel = PAGES.find((p) => p.id === route.page)!.label;
 
   return (
     <AppCtx.Provider value={ctx}>
-      <header className="topbar">
-        <div className="brand">T2 Issues</div>
-        <div className="spacer" />
-        <select
-          className="theme-select"
-          value={theme}
-          onChange={(e) => {
-            const t = e.target.value as ThemePref;
+      <div className="shell">
+        <Sidebar
+          page={route.page}
+          theme={theme}
+          onTheme={(t) => {
             setTheme(t);
             setThemeState(t);
           }}
-          aria-label="Theme"
-        >
-          <option value="system">🖥 System</option>
-          <option value="light">☀️ Light</option>
-          <option value="dark">🌙 Dark</option>
-        </select>
-      </header>
+        />
 
-      {error && <div className="banner error">{error}</div>}
+        <div className="main">
+          <header className="topbar">
+            <div className="crumbs">
+              <div className="crumb-path">
+                T2 <span>/</span> {pageLabel.toUpperCase()}
+              </div>
+              <div className="crumb-title">{pageLabel}</div>
+            </div>
+            <div className="spacer" />
+            <label className="search-field top-search">
+              <IconSearch size={16} />
+              <input
+                value={q}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  if (route.page !== 'work-items') location.hash = 'work-items/all';
+                }}
+                placeholder="Search tickets…"
+              />
+            </label>
+            <button className="primary big" onClick={() => setCreating(true)}>
+              <IconPlus size={18} />
+              <span>New issue</span>
+            </button>
+          </header>
 
-      <main className="page">
-        <Board />
-      </main>
+          {error && <div className="banner error">{error}</div>}
+
+          <main className="content">{route.page === 'dashboard' ? <Dashboard /> : <WorkItems view={route.view} />}</main>
+        </div>
+      </div>
+
+      {openId && <IssueDrawer key={openId} id={openId} onClose={() => setOpenId(null)} />}
+      {creating && (
+        <IssueForm
+          onClose={(id) => {
+            setCreating(false);
+            if (id) setOpenId(id);
+          }}
+        />
+      )}
       {toastMsg && <div className="toast">{toastMsg}</div>}
     </AppCtx.Provider>
   );

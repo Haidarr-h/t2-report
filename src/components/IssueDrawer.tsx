@@ -32,7 +32,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
 
   const submitUpdate = async () => {
     if (!body.trim() || needName) return;
-    await run((d) => addNote(d, id, { author: by.trim(), body }), 'Update disimpan');
+    await run((d) => addNote(d, id, { author: by.trim(), body }), 'Update saved');
     setBody('');
   };
 
@@ -44,7 +44,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
             {editing ? (
               <div className="stack">
                 <label>
-                  Subject email
+                  Email subject
                   <input value={subject} onChange={(e) => setSubject(e.target.value)} />
                 </label>
                 <label>
@@ -53,18 +53,18 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                 </label>
                 <div className="row">
                   <button className="ghost small" onClick={() => setEditing(false)}>
-                    Batal
+                    Cancel
                   </button>
                   <button
                     className="primary small"
                     disabled={!subject.trim() || needName}
-                    title={needName ? 'Isi nama di "Oleh" dulu' : ''}
+                    title={needName ? 'Fill in your name under "By" first' : ''}
                     onClick={async () => {
-                      await run((d) => editItem(d, id, { subject, ticket_id: ticket }, by.trim()), 'Tersimpan');
+                      await run((d) => editItem(d, id, { subject, ticket_id: ticket }, by.trim()), 'Saved');
                       setEditing(false);
                     }}
                   >
-                    Simpan
+                    Save
                   </button>
                 </div>
               </div>
@@ -82,8 +82,8 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                   )}
                   {isStale(item, now) && <span className="badge stale">No update &gt;48h</span>}
                   <span className="muted small">
-                    {item.raised_by ? `Raised by ${item.raised_by}, ` : 'Dibuat '}
-                    {fmtWib(item.created_at)} · update terakhir {ago(item.last_activity_at, now)}
+                    {item.raised_by ? `Raised by ${item.raised_by}, ` : 'Created '}
+                    {fmtWib(item.created_at)} · last update {ago(item.last_activity_at, now)}
                   </span>
                 </div>
               </>
@@ -102,7 +102,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                 Edit
               </button>
             )}
-            <button className="ghost" onClick={onClose} aria-label="Tutup">
+            <button className="ghost" onClick={onClose} aria-label="Close panel">
               ✕
             </button>
           </div>
@@ -110,7 +110,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
 
         {!closed && (
           <>
-            <h3>Tambah update</h3>
+            <h3>Add update</h3>
             <textarea
               rows={3}
               value={body}
@@ -118,19 +118,19 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submitUpdate();
               }}
-              placeholder="Mis. sudah FU email ke app owner, menunggu balasan (Ctrl+Enter untuk simpan)"
+              placeholder="e.g. Followed up with the app owner by email, waiting for reply (Ctrl+Enter to save)"
             />
           </>
         )}
         <div className="row wrap">
           <label className="inline">
-            Oleh
-            <input className="name-input" value={by} onChange={(e) => setBy(e.target.value)} placeholder="Nama kamu" />
+            By
+            <input className="name-input" value={by} onChange={(e) => setBy(e.target.value)} placeholder="Your name" />
           </label>
           <div className="spacer" />
           {closed ? (
-            <button disabled={needName} onClick={() => run((d) => reopenItem(d, id, by.trim()), 'Issue dibuka lagi')}>
-              Buka lagi
+            <button disabled={needName} onClick={() => run((d) => reopenItem(d, id, by.trim()), 'Issue reopened')}>
+              Reopen issue
             </button>
           ) : (
             <>
@@ -138,24 +138,24 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                 className="danger"
                 disabled={needName}
                 onClick={async () => {
-                  if (!confirm('Tutup issue ini?')) return;
+                  if (!confirm('Close this issue?')) return;
                   // Save a typed update first so it isn't lost.
                   await run((d) => {
                     if (body.trim()) addNote(d, id, { author: by.trim(), body });
                     closeItem(d, id, by.trim());
-                  }, 'Issue ditutup');
+                  }, 'Issue closed');
                   setBody('');
                 }}
               >
                 Close issue
               </button>
               <button className="primary" disabled={!body.trim() || needName} onClick={submitUpdate}>
-                Simpan update
+                Save update
               </button>
             </>
           )}
         </div>
-        {needName && <p className="muted small">Isi nama di “Oleh” supaya timeline mencatat siapa yang update.</p>}
+        {needName && <p className="muted small">Fill in your name under “By” so the timeline records who made the update.</p>}
 
         <h3>Timeline</h3>
         <ol className="timeline">

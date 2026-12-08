@@ -65,11 +65,11 @@ describe('issue flow', () => {
     expect(item).toMatchObject({ status: 'open', closed_by: '', closed_at: '' });
 
     expect(notesOf(db, id).map((n) => n.body)).toEqual([
-      'Issue dibuat',
+      'Issue created',
       'Sudah FU email ke app owner',
       'Subject: [Alert] Disk 90% on host-x | INCM-20261208-00000001 → Disk 90% on host-x',
-      'Issue ditutup',
-      'Issue dibuka lagi',
+      'Issue closed',
+      'Issue reopened',
     ]);
   });
 

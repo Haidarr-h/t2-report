@@ -21,17 +21,18 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
       id = createItem(d, { subject, ticket_id: ticket, raised_by: raisedBy });
     });
     rememberMe(raisedBy);
-    toast('Issue dibuat');
+    toast('Issue created');
     onClose(id);
   };
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form className="card modal" onSubmit={submit}>
-        <h2>Issue baru</h2>
+        <h2>New issue</h2>
+        <p className="muted small">Paste the email subject — the INCM ticket number is picked up automatically.</p>
         <div className="stack">
           <label>
-            Subject email *
+            Email subject *
             <input
               autoFocus
               value={subject}
@@ -50,20 +51,20 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
           </label>
           <label>
             Raised by *
-            <input value={raisedBy} onChange={(e) => setRaisedBy(e.target.value)} placeholder="Nama kamu" />
+            <input value={raisedBy} onChange={(e) => setRaisedBy(e.target.value)} placeholder="Your name" />
           </label>
         </div>
         {dup && (
           <p className="banner warn">
-            Ticket ini sudah ada di issue yang masih open: <strong>{dup.subject}</strong>
+            This ticket is already on an open issue: <strong>{dup.subject}</strong>
           </p>
         )}
         <div className="row end">
           <button type="button" className="ghost" onClick={() => onClose()}>
-            Batal
+            Cancel
           </button>
           <button className="primary" disabled={!valid}>
-            Simpan
+            Create issue
           </button>
         </div>
       </form>
