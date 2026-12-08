@@ -3,7 +3,7 @@ import { useApp } from '../context';
 import { TABLES } from '../lib/types';
 import { toCsv } from '../lib/csv';
 
-export default function DataPage({ onDisconnect }: { onDisconnect: () => void }) {
+export default function DataPage() {
   const { db, backend, reload, toast } = useApp();
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -49,29 +49,19 @@ export default function DataPage({ onDisconnect }: { onDisconnect: () => void })
             CSV di folder <code>{backend.name}/</code> di repo, dibaca & ditulis langsung lewat <code>npm run dev</code>. File:{' '}
             {Object.values(TABLES).map((t) => <code key={t.file}>{t.file} </code>)}
           </p>
-        ) : backend.kind === 'folder' ? (
-          <p>
-            CSV di folder <strong>{backend.name}</strong>. File: {Object.values(TABLES).map((t) => <code key={t.file}>{t.file} </code>)}
-          </p>
         ) : (
           <p className="banner warn">
-            Data hanya tersimpan di browser ini (tidak di-share ke tim). Download CSV untuk backup, atau ganti ke folder.
+            Data hanya tersimpan di browser ini (tidak di-share ke tim). Download CSV untuk backup.
           </p>
         )}
         <p className="muted small">
-          Setiap perubahan membaca ulang file dulu lalu menulis tabel yang berubah saja, jadi perubahan teman satu folder tidak tertimpa. Data juga di-refresh
+          Setiap perubahan membaca ulang file dulu lalu menulis tabel yang berubah saja, jadi data yang lebih baru tidak tertimpa. Data juga di-refresh
           otomatis tiap 20 detik.
         </p>
         <div className="row wrap">
           <button onClick={download}>Download semua CSV</button>
           <button onClick={() => fileInput.current?.click()}>Upload CSV (timpa)</button>
           <input ref={fileInput} type="file" accept=".csv" multiple hidden onChange={(e) => upload(e.target.files)} />
-          <div className="spacer" />
-          {(backend.kind === 'folder' || backend.kind === 'browser') && (
-            <button className="ghost" onClick={onDisconnect}>
-              Ganti penyimpanan…
-            </button>
-          )}
         </div>
       </section>
       <section className="card">

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppCtx, type Ctx } from './context';
 import { fmtShiftRange, fmtShortDate, shiftAt } from './lib/shift';
-import { browserBackend, detectServer, detectStaticData, serverBackend, staticBackend, emptyDB, ensurePermission, folderBackend, initStorage, kvGet, kvSet, loadDB, mutateDB, pickFolder, type Backend } from './lib/storage';
+import { browserBackend, detectServer, detectStaticData, serverBackend, staticBackend, emptyDB, initStorage, loadDB, mutateDB, type Backend } from './lib/storage';
 import type { DB } from './lib/types';
 import { latestHandover } from './lib/selectors';
 import { ackHandover } from './lib/ops';
 import { fmtWib } from './lib/shift';
 import { getTheme, setTheme, type ThemePref } from './lib/theme';
-import Setup from './components/Setup';
 import NameModal from './components/NameModal';
 import Board from './components/Board';
 import HandoverPage from './components/HandoverPage';
@@ -27,6 +26,7 @@ const TABS = [
 type Tab = (typeof TABS)[number][0];
 
 const POLL_MS = 20_000;
+const DEFAULT_NAME = 'T2';
 
 function readTab(): Tab {
   const h = location.hash.slice(1);
@@ -36,7 +36,7 @@ function readTab(): Tab {
 export default function App() {
   const [backend, setBackend] = useState<Backend | null>(null);
   const [db, setDb] = useState<DB>(emptyDB());
-  const [me, setMe] = useState(() => localStorage.getItem('t2:me') ?? '');
+  const [me, setMe] = useState(() => localStorage.getItem('t2:me') || DEFAULT_NAME);
   const [editingName, setEditingName] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [tab, setTab] = useState<Tab>(readTab);
@@ -61,16 +61,15 @@ export default function App() {
     setError('');
   }, []);
 
-  // On the dev/preview server, open the repo's data/ folder straight away (no setup screen).
-  const [detecting, setDetecting] = useState(true);
+  // Open the data automatically: the repo's data/ via the dev server, else the data bundled in the
+  // deploy, else (no data anywhere) this browser's own storage.
   useEffect(() => {
-    detectServer()
-      .then(async (dir) => {
-        if (dir) return connect(serverBackend(dir));
-        if (await detectStaticData()) return connect(staticBackend());
-      })
-      .catch((e) => setError(String(e)))
-      .finally(() => setDetecting(false));
+    (async () => {
+      const dir = await detectServer();
+      if (dir) return connect(serverBackend(dir));
+      if (await detectStaticData()) return connect(staticBackend());
+      return connect(browserBackend());
+    })().catch((e) => setError(`Could not load data: ${String(e)}`));
   }, [connect]);
 
   const reload = useCallback(async () => {
@@ -114,32 +113,7 @@ export default function App() {
 
   const shift = useMemo(() => shiftAt(now), [now]);
 
-  if (!backend && detecting) return <div className="setup muted">Memuat data…</div>;
-  if (!backend) {
-    return (
-      <Setup
-        onFolder={async (reuse) => {
-          try {
-            let dir = reuse ? await kvGet('dir') : null;
-            if (dir && !(await ensurePermission(dir, true))) dir = null;
-            if (!dir) {
-              dir = await pickFolder();
-              await kvSet('dir', dir);
-            }
-            await kvSet('mode', 'folder');
-            await connect(folderBackend(dir));
-          } catch (e) {
-            if ((e as Error)?.name !== 'AbortError') setError(String(e));
-          }
-        }}
-        onBrowser={async () => {
-          await kvSet('mode', 'browser');
-          await connect(browserBackend());
-        }}
-        error={error}
-      />
-    );
-  }
+  if (!backend) return <div className="loading muted">{error || 'Memuat data…'}</div>;
 
   const ctx: Ctx = { db, backend, me, now, shift, mutate, reload, toast };
   const last = latestHandover(db);
@@ -147,7 +121,7 @@ export default function App() {
 
   return (
     <AppCtx.Provider value={ctx}>
-      {(!me || editingName) && (
+      {editingName && (
         <NameModal
           initial={me}
           onSave={(n) => {
@@ -155,7 +129,7 @@ export default function App() {
             setMe(n);
             setEditingName(false);
           }}
-          onCancel={me ? () => setEditingName(false) : undefined}
+          onCancel={() => setEditingName(false)}
         />
       )}
       <header className="topbar">
@@ -202,7 +176,7 @@ export default function App() {
           {backend.kind === 'static' ? '🌐 deploy + browser' : backend.kind === 'browser' ? '💾 browser' : `📁 ${backend.name}`}
         </span>
         <button className="ghost small me" onClick={() => setEditingName(true)} title="Change name">
-          {me || 'Set name'}
+          {me}
         </button>
       </header>
 
@@ -228,15 +202,7 @@ export default function App() {
         {tab === 'tasks' && <TasksPage />}
         {tab === 'announcements' && <AnnouncementsPage />}
         {tab === 'import' && <ImportPage />}
-        {tab === 'data' && (
-          <DataPage
-            onDisconnect={async () => {
-              await kvSet('mode', '');
-              setBackend(null);
-              setDb(emptyDB());
-            }}
-          />
-        )}
+        {tab === 'data' && <DataPage />}
       </main>
       {toastMsg && <div className="toast">{toastMsg}</div>}
     </AppCtx.Provider>

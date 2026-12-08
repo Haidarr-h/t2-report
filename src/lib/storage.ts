@@ -1,43 +1,19 @@
-// Storage: a folder of CSV files (File System Access API, Chrome/Edge),
-// or localStorage as a single-device fallback.
+// Storage backends, picked automatically in App:
+//   server  – the repo's data/ folder via the Vite dev/preview server (vite.config.ts)
+//   static  – data/*.csv bundled into a static deploy (Netlify); edits stay in this browser
+//   browser – localStorage only, when no data is found at all
 //
-// Every change re-reads the files from disk, applies the change, and writes back
-// only the tables that changed. That way edits from teammates sharing the same
-// (synced) folder are not overwritten by a stale in-memory copy.
+// Every change re-reads the files, applies the change, and writes back only the tables that
+// changed, so a stale in-memory copy never overwrites newer data.
 
 import { parseTable, toCsv } from './csv';
 import { TABLES, type DB, type Task } from './types';
 
 export interface Backend {
-  kind: 'server' | 'static' | 'folder' | 'browser';
+  kind: 'server' | 'static' | 'browser';
   name: string;
   read(file: string): Promise<string | null>;
   write(file: string, text: string): Promise<void>;
-}
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
-export const folderSupported = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
-
-export function folderBackend(dir: any): Backend {
-  return {
-    kind: 'folder',
-    name: dir.name,
-    async read(file) {
-      try {
-        const fh = await dir.getFileHandle(file);
-        return await (await fh.getFile()).text();
-      } catch (e: any) {
-        if (e?.name === 'NotFoundError') return null;
-        throw e;
-      }
-    },
-    async write(file, text) {
-      const fh = await dir.getFileHandle(file, { create: true });
-      const w = await fh.createWritable();
-      await w.write(text);
-      await w.close();
-    },
-  };
 }
 
 /** The repo's data/ folder, served by the Vite dev/preview server (see vite.config.ts). */
@@ -120,48 +96,6 @@ export function browserBackend(): Backend {
       localStorage.setItem(`t2:file:${file}`, text);
     },
   };
-}
-
-export async function pickFolder(): Promise<any> {
-  return (window as any).showDirectoryPicker({ id: 't2-report', mode: 'readwrite' });
-}
-
-export async function ensurePermission(dir: any, request: boolean): Promise<boolean> {
-  const opts = { mode: 'readwrite' };
-  if ((await dir.queryPermission(opts)) === 'granted') return true;
-  if (!request) return false;
-  return (await dir.requestPermission(opts)) === 'granted';
-}
-/* eslint-enable @typescript-eslint/no-explicit-any */
-
-// ---- Remember the chosen folder handle across reloads (IndexedDB) ----
-
-function idb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open('t2-report', 1);
-    req.onupgradeneeded = () => req.result.createObjectStore('kv');
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-export async function kvSet(key: string, value: unknown): Promise<void> {
-  const db = await idb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction('kv', 'readwrite');
-    tx.objectStore('kv').put(value, key);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-export async function kvGet<T>(key: string): Promise<T | undefined> {
-  const db = await idb();
-  return new Promise((resolve, reject) => {
-    const req = db.transaction('kv').objectStore('kv').get(key);
-    req.onsuccess = () => resolve(req.result as T | undefined);
-    req.onerror = () => reject(req.error);
-  });
 }
 
 // ---- Load / mutate ----

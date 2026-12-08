@@ -23,7 +23,7 @@ if (!input) {
 const outDir = resolve(outArg);
 mkdirSync(outDir, { recursive: true });
 const backend: Backend = {
-  kind: 'folder',
+  kind: 'server',
   name: outDir,
   async read(file) {
     const p = join(outDir, file);

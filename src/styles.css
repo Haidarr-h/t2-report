@@ -165,12 +165,7 @@ body > #root > .banner { border-radius: 0; padding: 9px 20px; }
   margin-bottom: 14px;
 }
 
-/* Setup */
-.setup { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
-.setup-card { max-width: 460px; width: 100%; box-shadow: var(--shadow); }
-.setup-card h1 { margin-bottom: 8px; }
-.divider { text-align: center; color: var(--muted); font-size: 12px; margin: 14px 0 6px; }
-.setup-card > button.ghost { width: 100%; }
+.loading { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
 
 /* Board */
 .announcements { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
