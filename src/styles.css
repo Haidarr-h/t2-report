@@ -299,3 +299,12 @@ body > #root > .banner { border-radius: 0; padding: 9px 20px; }
   .ri-side { flex-direction: row; align-items: center; flex-wrap: wrap; }
   .decision, .imp { flex-wrap: wrap; }
 }
+
+/* Simple issue view */
+.pill.open { background: var(--accent-soft); color: var(--accent); }
+.pill.closed { background: var(--gray-soft); color: var(--muted); }
+button.danger { color: var(--danger); border-color: var(--danger); }
+button.danger:hover:not(:disabled) { background: var(--danger-soft); }
+.head-actions { display: flex; gap: 4px; align-items: flex-start; }
+.name-input { width: 180px; }
+.stack label { font-size: 12px; }

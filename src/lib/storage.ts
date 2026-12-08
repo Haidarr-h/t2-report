@@ -7,7 +7,7 @@
 // changed, so a stale in-memory copy never overwrites newer data.
 
 import { parseTable, toCsv } from './csv';
-import { TABLES, type DB, type Task } from './types';
+import { TABLES, type DB } from './types';
 
 export interface Backend {
   kind: 'server' | 'static' | 'browser';
@@ -101,7 +101,7 @@ export function browserBackend(): Backend {
 // ---- Load / mutate ----
 
 export function emptyDB(): DB {
-  return { items: [], notes: [], handovers: [], tasks: [], taskDone: [], announcements: [] };
+  return { items: [], notes: [] };
 }
 
 type Raw = Record<string, string | null>;
@@ -129,21 +129,9 @@ export async function mutateDB(b: Backend, fn: (db: DB) => void): Promise<DB> {
   return db;
 }
 
-export const DEFAULT_TASKS: Omit<Task, 'id'>[] = [
-  { name: 'TKPI / SKPI / TPS justifikasi', cadence: 'daily', link: '', active: '1' },
-  { name: 'Capacity Index justifikasi', cadence: 'weekly', link: '', active: '1' },
-  { name: 'Check true/false alarm & raise email', cadence: 'shift', link: '', active: '1' },
-  { name: 'Cek inbox: email baru / balasan app owner', cadence: 'shift', link: '', active: '1' },
-];
-
-/** Create missing files (with headers) and seed default recurring tasks on a fresh folder. */
+/** Create any missing CSV files (header only). */
 export async function initStorage(b: Backend): Promise<void> {
-  const tasksText = await b.read(TABLES.tasks.file);
-  await mutateDB(b, (db) => {
-    if (tasksText === null) {
-      db.tasks = DEFAULT_TASKS.map((t) => ({ ...t, id: newId() }));
-    }
-  });
+  await mutateDB(b, () => {});
 }
 
 export function newId(): string {

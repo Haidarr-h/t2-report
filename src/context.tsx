@@ -1,16 +1,15 @@
 import { createContext, useContext } from 'react';
-import type { ShiftInfo } from './lib/shift';
 import type { Backend } from './lib/storage';
 import type { DB } from './lib/types';
 
 export interface Ctx {
   db: DB;
   backend: Backend;
-  me: string;
   now: number;
-  shift: ShiftInfo;
+  /** Last name typed in a "raised by" / "updated by" field, used to prefill the next one. */
+  me: string;
+  rememberMe: (name: string) => void;
   mutate: (fn: (db: DB) => void) => Promise<void>;
-  reload: () => Promise<void>;
   toast: (msg: string) => void;
 }
 

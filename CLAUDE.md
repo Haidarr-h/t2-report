@@ -41,15 +41,23 @@ Notes are a mix of Bahasa Indonesia and English.
 - Cross-check against the mailbox for new threads and replies, and flag stale items (>48h without follow-up).
 - Auto-archive items in passive states to the T2 incident report, while keeping them trackable.
 
+## Current scope (decided 2026-12-08)
+
+The user wants the app **as simple as possible**: one screen with a list of issues (Open / Closed).
+- **New issue:** email subject, ticket no., raised by.
+- **Issue view:** add a timeline update (with author), edit subject or ticket, close or reopen.
+
+The handover generator, import, recurring tasks, announcements and statuses were built and then removed on purpose (see git history). Don't add them back unless asked.
+
 ## Tech
 
 - React (Vite + TypeScript), standard layout at the repo root (`src/`). There is no backend, by the user's choice: keep it simple first.
-- Storage is CSV files in the repo's `data/` folder. `npm run dev` (and `npm run preview`) serve a small file API from `vite.config.ts` (`/api/files/<table>.csv`), and the app connects to it automatically. A static build (Netlify) bundles `data/*.csv` and loads it automatically, keeping edits in the visitor's browser (`staticBackend`). With no data at all, it falls back to browser storage. There is no setup screen and no forced name prompt; the default author is "T2". `src/lib/storage.ts` is the only place that does file I/O. Every mutation is re-read → apply → write the changed tables (`mutateDB`). That's how teammates sharing a synced folder avoid overwriting each other. Keep all mutations as pure functions in `lib/ops.ts`.
+- Storage is CSV files in the repo's `data/` folder. `npm run dev` (and `npm run preview`) serve a small file API from `vite.config.ts` (`/api/files/<table>.csv`), and the app connects to it automatically. A static build (Netlify) bundles `data/*.csv` and loads it automatically, keeping edits in the visitor's browser (`staticBackend`). With no data at all, it falls back to browser storage. There is no setup screen. The author name is typed in the form and remembered in localStorage. `src/lib/storage.ts` is the only place that does file I/O. Every mutation is re-read → apply → write the changed tables (`mutateDB`). That's how teammates sharing a synced folder avoid overwriting each other. Keep all mutations as pure functions in `lib/ops.ts`.
 - All CSV values are strings. Table columns are defined in `lib/types.ts` (`TABLES`). Adding a column is backward compatible because missing columns parse as `''`.
 - Times are WIB `+07:00` ISO strings, from `lib/shift.ts` (`wibIso`, `shiftAt`). Don't use `new Date().toISOString()` for stored values.
-- The UI text is a mix of Bahasa Indonesia and English, like the team's own messages. The generated HO text follows the team's existing format (`lib/handoverText.ts`).
+- The UI text is a mix of Bahasa Indonesia and English, like the team's own messages. 
 - Gmail cross-checking (phase 2) will need a backend. It's not built yet.
-- Tests: `npm test` (vitest, `src/lib/lib.test.ts`). Fixtures must be sanitized samples. Real HO text and generated data go in `data/`, which is committed on purpose so colleagues can share it. The repo must therefore be private. `npm run seed -- <ho.txt> [outDir]` turns HO text into CSVs.
+- Tests: `npm test` (vitest, `src/lib/lib.test.ts`). Fixtures must be sanitized samples. Real HO text and generated data go in `data/`, which is committed on purpose so colleagues can share it. The repo must therefore be private.
 
 ## Conventions
 
