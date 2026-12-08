@@ -12,6 +12,8 @@ export interface Ctx {
   /** Name used as author of updates: the Google account name, or "Local user" in demo mode. */
   me: string;
   mutate: (fn: (db: DB) => void) => Promise<void>;
+  /** True while a change is being written to the sheet. */
+  saving: boolean;
   toast: (msg: string) => void;
   signOut: () => void;
   /** Global search (top bar). */

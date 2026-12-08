@@ -7,7 +7,8 @@ import type { Note } from '../lib/types';
 import { IconPencil, IconTrash } from './Icons';
 
 export default function IssueDrawer({ id, onClose }: { id: string; onClose: () => void }) {
-  const { db, now, me, mutate, toast } = useApp();
+  const { db, now, me, mutate, toast, saving } = useApp();
+  const [action, setAction] = useState<string | null>(null);
   const item = db.items.find((i) => i.id === id);
   const [body, setBody] = useState('');
   const by = me; // author = signed-in Google account
@@ -27,14 +28,29 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
   const closed = item.status === 'closed';
   const needName = !by.trim();
 
-  const run = async (fn: Parameters<typeof mutate>[0], msg: string) => {
-    await mutate(fn);
-    toast(msg);
+  /** Run a change; `label` marks which button shows the spinner while it saves. */
+  const run = async (fn: Parameters<typeof mutate>[0], msg: string, label = 'other') => {
+    if (saving) return;
+    setAction(label);
+    try {
+      await mutate(fn);
+      toast(msg);
+    } finally {
+      setAction(null);
+    }
   };
+  const busy = (label: string, idle: string, working: string) =>
+    action === label ? (
+      <>
+        <span className="spinner" /> {working}
+      </>
+    ) : (
+      idle
+    );
 
   const submitUpdate = async () => {
-    if (!body.trim() || needName) return;
-    await run((d) => addNote(d, id, { author: by.trim(), body }), 'Update saved');
+    if (!body.trim() || needName || saving) return;
+    await run((d) => addNote(d, id, { author: by.trim(), body }), 'Update saved', 'update');
     setBody('');
   };
 
@@ -63,14 +79,14 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                   </button>
                   <button
                     className="primary small"
-                    disabled={!subject.trim() || needName}
+                    disabled={!subject.trim() || needName || saving}
                     title={needName ? 'Sign in first' : ''}
                     onClick={async () => {
-                      await run((d) => editItem(d, id, { subject, ticket_id: ticket, raised_by: raisedBy }, by.trim()), 'Saved');
+                      await run((d) => editItem(d, id, { subject, ticket_id: ticket, raised_by: raisedBy }, by.trim()), 'Saved', 'edit');
                       setEditing(false);
                     }}
                   >
-                    Save
+                    {busy('edit', 'Save', 'Saving…')}
                   </button>
                 </div>
               </div>
@@ -135,28 +151,28 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
           </span>
           <div className="spacer" />
           {closed ? (
-            <button disabled={needName} onClick={() => run((d) => reopenItem(d, id, by.trim()), 'Issue reopened')}>
-              Reopen issue
+            <button disabled={needName || saving} onClick={() => run((d) => reopenItem(d, id, by.trim()), 'Issue reopened', 'reopen')}>
+              {busy('reopen', 'Reopen issue', 'Reopening…')}
             </button>
           ) : (
             <>
               <button
                 className="danger"
-                disabled={needName}
+                disabled={needName || saving}
                 onClick={async () => {
                   if (!confirm('Close this issue?')) return;
                   // Save a typed update first so it isn't lost.
                   await run((d) => {
                     if (body.trim()) addNote(d, id, { author: by.trim(), body });
                     closeItem(d, id, by.trim());
-                  }, 'Issue closed');
+                  }, 'Issue closed', 'close');
                   setBody('');
                 }}
               >
-                Close issue
+                {busy('close', 'Close issue', 'Closing…')}
               </button>
-              <button className="primary" disabled={!body.trim() || needName} onClick={submitUpdate}>
-                Save update
+              <button className="primary" disabled={!body.trim() || needName || saving} onClick={submitUpdate}>
+                {busy('update', 'Save update', 'Saving…')}
               </button>
             </>
           )}
@@ -169,6 +185,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
               key={n.id}
               note={n}
               editor={by.trim()}
+              saving={saving}
               onSave={(patch) => run((d) => editNote(d, n.id, patch, by.trim()), 'Entry updated')}
               onDelete={() => run((d) => deleteNote(d, n.id), 'Entry deleted')}
             />
@@ -182,11 +199,12 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
 interface EntryProps {
   note: Note;
   editor: string;
+  saving: boolean;
   onSave: (patch: { body: string; author: string }) => Promise<void>;
   onDelete: () => Promise<void>;
 }
 
-function TimelineEntry({ note: n, editor, onSave, onDelete }: EntryProps) {
+function TimelineEntry({ note: n, editor, saving, onSave, onDelete }: EntryProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(n.body);
   const [author, setAuthor] = useState(n.author);
@@ -262,8 +280,14 @@ function TimelineEntry({ note: n, editor, onSave, onDelete }: EntryProps) {
             <button className="ghost small" onClick={() => setEditing(false)}>
               Cancel
             </button>
-            <button className="primary small" disabled={!editor || !draft.trim()} onClick={save}>
-              Save
+            <button className="primary small" disabled={!editor || !draft.trim() || saving} onClick={save}>
+              {saving ? (
+                <>
+                  <span className="spinner" /> Saving…
+                </>
+              ) : (
+                'Save'
+              )}
             </button>
           </div>
         </div>

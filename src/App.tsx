@@ -44,6 +44,7 @@ export default function App() {
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [pending, setPending] = useState(0);
 
   const signedIn = auth.state === 'signed-in';
   const user = signedIn ? auth.user : null;
@@ -91,12 +92,15 @@ export default function App() {
 
   const mutate = useCallback(
     async (fn: (db: DB) => void) => {
+      setPending((n) => n + 1);
       try {
         setDb(await store.mutate(fn));
         setError('');
       } catch (e) {
         handleError(e, 'Could not save');
         throw e;
+      } finally {
+        setPending((n) => n - 1);
       }
     },
     [store, handleError],
@@ -135,6 +139,7 @@ export default function App() {
     user,
     me: user?.name ?? 'Local user',
     mutate,
+    saving: pending > 0,
     toast,
     signOut: doSignOut,
     q,
@@ -204,7 +209,13 @@ export default function App() {
           }}
         />
       )}
-      {toastMsg && <div className="toast">{toastMsg}</div>}
+      {pending > 0 ? (
+        <div className="toast saving-pill" role="status" aria-live="polite">
+          <span className="spinner" /> Saving to Google Sheet…
+        </div>
+      ) : (
+        toastMsg && <div className="toast">{toastMsg}</div>
+      )}
     </AppCtx.Provider>
   );
 }

@@ -5,7 +5,7 @@ import { createItem, findOpenByTicket } from '../lib/ops';
 const TICKET = /INCM-\d{8}-\d{8}/;
 
 export default function IssueForm({ onClose }: { onClose: (id?: string) => void }) {
-  const { db, me, mutate, toast } = useApp();
+  const { db, me, mutate, toast, saving } = useApp();
   const [subject, setSubject] = useState('');
   const [ticket, setTicket] = useState('');
   const [raisedBy, setRaisedBy] = useState(me);
@@ -15,7 +15,7 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!valid) return;
+    if (!valid || saving) return;
     let id = '';
     await mutate((d) => {
       id = createItem(d, { subject, ticket_id: ticket, raised_by: raisedBy });
@@ -62,8 +62,14 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
           <button type="button" className="ghost" onClick={() => onClose()}>
             Cancel
           </button>
-          <button className="primary" disabled={!valid}>
-            Create issue
+          <button className="primary" disabled={!valid || saving}>
+            {saving ? (
+              <>
+                <span className="spinner" /> Creating…
+              </>
+            ) : (
+              'Create issue'
+            )}
           </button>
         </div>
       </form>
