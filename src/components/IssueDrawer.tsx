@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../context';
-import { addNote, closeItem, editItem, reopenItem } from '../lib/ops';
+import { addNote, closeItem, deleteNote, editItem, editNote, reopenItem } from '../lib/ops';
 import { isStale, notesOf } from '../lib/selectors';
 import { ago, fmtWib } from '../lib/shift';
+import type { Note } from '../lib/types';
+import { IconPencil, IconTrash } from './Icons';
 
 export default function IssueDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const { db, now, me, rememberMe, mutate, toast } = useApp();
@@ -12,6 +14,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
   const [editing, setEditing] = useState(false);
   const [subject, setSubject] = useState(item?.subject ?? '');
   const [ticket, setTicket] = useState(item?.ticket_id ?? '');
+  const [raisedBy, setRaisedBy] = useState(item?.raised_by ?? '');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -51,6 +54,10 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                   Ticket no.
                   <input className="mono" value={ticket} onChange={(e) => setTicket(e.target.value)} />
                 </label>
+                <label>
+                  Raised by
+                  <input value={raisedBy} onChange={(e) => setRaisedBy(e.target.value)} />
+                </label>
                 <div className="row">
                   <button className="ghost small" onClick={() => setEditing(false)}>
                     Cancel
@@ -60,7 +67,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                     disabled={!subject.trim() || needName}
                     title={needName ? 'Fill in your name under "By" first' : ''}
                     onClick={async () => {
-                      await run((d) => editItem(d, id, { subject, ticket_id: ticket }, by.trim()), 'Saved');
+                      await run((d) => editItem(d, id, { subject, ticket_id: ticket, raised_by: raisedBy }, by.trim()), 'Saved');
                       setEditing(false);
                     }}
                   >
@@ -96,6 +103,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                 onClick={() => {
                   setSubject(item.subject);
                   setTicket(item.ticket_id);
+                  setRaisedBy(item.raised_by);
                   setEditing(true);
                 }}
               >
@@ -160,21 +168,129 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
         <h3>Timeline</h3>
         <ol className="timeline">
           {[...notes].reverse().map((n) => (
-            <li key={n.id} className={`tl tl-${n.kind}`}>
-              <div className="tl-head">
-                <span className="mono">{fmtWib(n.created_at, n.date_precision)}</span>
-                {n.kind !== 'import' && n.author && (
-                  <>
-                    <span className="shift">{n.shift}</span>
-                    <strong>{n.author}</strong>
-                  </>
-                )}
-              </div>
-              <div className="tl-body">{n.body}</div>
-            </li>
+            <TimelineEntry
+              key={n.id}
+              note={n}
+              editor={by.trim()}
+              onSave={(patch) => run((d) => editNote(d, n.id, patch, by.trim()), 'Entry updated')}
+              onDelete={() => run((d) => deleteNote(d, n.id), 'Entry deleted')}
+            />
           ))}
         </ol>
       </aside>
+    </div>
+  );
+}
+
+interface EntryProps {
+  note: Note;
+  editor: string;
+  onSave: (patch: { body: string; author: string }) => Promise<void>;
+  onDelete: () => Promise<void>;
+}
+
+function TimelineEntry({ note: n, editor, onSave, onDelete }: EntryProps) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(n.body);
+  const [author, setAuthor] = useState(n.author);
+  const save = () => onSave({ body: draft, author }).then(() => setEditing(false));
+  const editable = n.kind !== 'system';
+
+  return (
+    <li className={`tl tl-${n.kind}`}>
+      <div className="tl-head">
+        <span className="mono">{fmtWib(n.created_at, n.date_precision)}</span>
+        {n.kind === 'import' ? (
+          <span className="source">{n.author && n.author !== 'import' ? n.author : 'Handover import'}</span>
+        ) : (
+          n.author && (
+            <>
+              {n.shift && <span className="shift">{n.shift}</span>}
+              <strong>{n.author}</strong>
+            </>
+          )
+        )}
+        {n.edited_at && (
+          <span className="edited" title={`Edited ${fmtWib(n.edited_at)}`}>
+            edited by {n.edited_by}, {fmtWib(n.edited_at)}
+          </span>
+        )}
+        {editable && !editing && (
+          <span className="tl-actions">
+            <button
+              className="tl-edit"
+              onClick={() => {
+                setDraft(n.body);
+                setAuthor(n.author);
+                setEditing(true);
+              }}
+              aria-label="Edit entry"
+              title="Edit entry"
+            >
+              <IconPencil size={13} />
+            </button>
+            <button
+              className="tl-edit danger-icon"
+              onClick={() => {
+                const preview = n.body.length > 80 ? n.body.slice(0, 80) + '…' : n.body;
+                if (confirm(`Delete this timeline entry?\n\n"${preview}"`)) onDelete();
+              }}
+              aria-label="Delete entry"
+              title="Delete entry"
+            >
+              <IconTrash size={13} />
+            </button>
+          </span>
+        )}
+      </div>
+      {editing ? (
+        <div className="tl-editor">
+          <label className="inline tl-author">
+            Written by
+            <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Name" />
+          </label>
+          <textarea
+            autoFocus
+            rows={Math.min(8, Math.max(2, draft.split('\n').length + 1))}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setEditing(false);
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && editor && draft.trim()) save();
+            }}
+          />
+          <div className="row">
+            {!editor && <span className="muted small">Fill in your name under “By” first.</span>}
+            <div className="spacer" />
+            <button className="ghost small" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+            <button className="primary small" disabled={!editor || !draft.trim()} onClick={save}>
+              Save
+            </button>
+          </div>
+        </div>
+      ) : (
+        <NoteBody body={n.body} />
+      )}
+    </li>
+  );
+}
+
+const LONG = 320;
+
+/** Long entries (e.g. full analyses from the incident report) start collapsed. */
+function NoteBody({ body }: { body: string }) {
+  const [open, setOpen] = useState(false);
+  const long = body.length > LONG || body.split('\n').length > 6;
+  return (
+    <div className="tl-body-wrap">
+      <div className={`tl-body ${long && !open ? 'clamped' : ''}`}>{body}</div>
+      {long && (
+        <button className="more-btn" onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show more'}
+        </button>
+      )}
     </div>
   );
 }

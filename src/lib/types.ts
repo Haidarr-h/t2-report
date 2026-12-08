@@ -26,6 +26,8 @@ export interface Note {
   author: string;
   kind: NoteKind;
   body: string;
+  edited_at: string; // '' when never edited
+  edited_by: string;
 }
 
 export interface DB {
@@ -40,6 +42,6 @@ export const TABLES: { [K in keyof DB]: { file: string; cols: readonly string[] 
   },
   notes: {
     file: 'notes.csv',
-    cols: ['id', 'item_id', 'created_at', 'date_precision', 'shift', 'author', 'kind', 'body'],
+    cols: ['id', 'item_id', 'created_at', 'date_precision', 'shift', 'author', 'kind', 'body', 'edited_at', 'edited_by'],
   },
 };

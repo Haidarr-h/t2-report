@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { addNote, closeItem, createItem, editItem, findOpenByTicket, reopenItem } from './ops';
+import { addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, reopenItem } from './ops';
 import { isStale, lastUpdate, notesOf } from './selectors';
 import { shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
@@ -54,7 +54,7 @@ describe('issue flow', () => {
     expect(lastUpdate(db, id)).toMatchObject({ author: 'Raihan', shift: 'S2', created_at: '2026-12-08T16:30:00+07:00' });
     expect(item.last_activity_at).toBe('2026-12-08T16:30:00+07:00');
 
-    editItem(db, id, { subject: 'Disk 90% on host-x', ticket_id: 'INCM-20261208-00000001' }, 'Raihan');
+    editItem(db, id, { subject: 'Disk 90% on host-x', ticket_id: 'INCM-20261208-00000001', raised_by: 'Haidar' }, 'Raihan');
     expect(item.subject).toBe('Disk 90% on host-x');
 
     closeItem(db, id, 'Raihan');
@@ -71,6 +71,55 @@ describe('issue flow', () => {
       'Issue closed',
       'Issue reopened',
     ]);
+  });
+
+  it('edits a timeline entry without changing its time/author or the follow-up clock', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+    addNote(db, id, { author: 'A', body: 'sudah fu emial' });
+    const note = db.notes.at(-1)!;
+    const before = { created_at: note.created_at, author: note.author, last: db.items[0].last_activity_at };
+
+    vi.setSystemTime(Date.parse('2026-12-11T09:00:00+07:00'));
+    editNote(db, note.id, { body: 'sudah FU email' }, 'B');
+    expect(note).toMatchObject({ body: 'sudah FU email', created_at: before.created_at, author: 'A', edited_by: 'B', edited_at: '2026-12-11T09:00:00+07:00' });
+    expect(db.items[0].last_activity_at).toBe(before.last);
+    expect(isStale(db.items[0])).toBe(true);
+
+    const sys = db.notes.find((n) => n.kind === 'system')!;
+    editNote(db, sys.id, { body: 'hacked' }, 'B');
+    expect(sys.body).toBe('Issue created');
+  });
+
+  it('changes the author of an entry and the raised-by of an issue', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'Haidar' });
+    addNote(db, id, { author: 'Haidr', body: 'sudah FU' });
+    const note = db.notes.at(-1)!;
+    editNote(db, note.id, { body: 'sudah FU', author: 'Haidar' }, 'Haidar');
+    expect(note).toMatchObject({ author: 'Haidar', edited_by: 'Haidar' });
+
+    editItem(db, id, { subject: 'x', ticket_id: '', raised_by: 'Raihan' }, 'Haidar');
+    expect(db.items[0].raised_by).toBe('Raihan');
+    expect(db.notes.at(-1)!.body).toBe('Raised by: Haidar → Raihan');
+  });
+
+  it('deletes an entry and rolls the follow-up clock back', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+    vi.setSystemTime(Date.parse('2026-12-09T10:00:00+07:00'));
+    addNote(db, id, { author: 'A', body: 'real FU' });
+    vi.setSystemTime(Date.parse('2026-12-11T12:00:00+07:00'));
+    addNote(db, id, { author: 'A', body: 'oops, wrong issue' });
+    expect(isStale(db.items[0])).toBe(false);
+
+    deleteNote(db, db.notes.at(-1)!.id);
+    expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'real FU']);
+    expect(db.items[0].last_activity_at).toBe('2026-12-09T10:00:00+07:00');
+    expect(isStale(db.items[0])).toBe(true);
+
+    deleteNote(db, db.notes[0].id); // automatic entry: refused
+    expect(db.notes).toHaveLength(2);
   });
 
   it('flags open issues with no update for more than 48h', () => {

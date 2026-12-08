@@ -17,6 +17,8 @@ export function addNote(db: DB, itemId: string, n: { author: string; body: strin
     author: n.author,
     kind: n.kind ?? 'note',
     body: n.body.trim(),
+    edited_at: '',
+    edited_by: '',
   });
   const item = db.items.find((i) => i.id === itemId);
   if (item) {
@@ -44,16 +46,18 @@ export function createItem(db: DB, input: { subject: string; ticket_id: string; 
   return id;
 }
 
-/** Fix the subject or ticket number. Logged on the timeline. */
-export function editItem(db: DB, id: string, patch: Pick<Item, 'subject' | 'ticket_id'>, author: string): void {
+/** Fix the subject, ticket number or "raised by". Logged on the timeline. */
+export function editItem(db: DB, id: string, patch: Pick<Item, 'subject' | 'ticket_id' | 'raised_by'>, author: string): void {
   const item = db.items.find((i) => i.id === id);
   if (!item) return;
   const changes: string[] = [];
   if (patch.subject.trim() !== item.subject) changes.push(`Subject: ${item.subject} → ${patch.subject.trim()}`);
   if (patch.ticket_id.trim() !== item.ticket_id) changes.push(`Ticket: ${item.ticket_id || '—'} → ${patch.ticket_id.trim() || '—'}`);
+  if (patch.raised_by.trim() !== item.raised_by) changes.push(`Raised by: ${item.raised_by || '—'} → ${patch.raised_by.trim() || '—'}`);
   if (!changes.length) return;
   item.subject = patch.subject.trim();
   item.ticket_id = patch.ticket_id.trim();
+  item.raised_by = patch.raised_by.trim();
   addNote(db, id, { author, kind: 'system', body: changes.join('; ') });
 }
 
@@ -73,6 +77,40 @@ export function reopenItem(db: DB, id: string, author: string): void {
   item.closed_at = '';
   item.closed_by = '';
   addNote(db, id, { author, kind: 'system', body: 'Issue reopened' });
+}
+
+/**
+ * Correct the text of a timeline entry. Keeps the original time and author and records who edited it.
+ * Does not count as a follow-up, so the 48h clock is not reset. Automatic (system) entries can't be edited.
+ */
+export function editNote(db: DB, noteId: string, patch: { body: string; author?: string }, editor: string): void {
+  const note = db.notes.find((n) => n.id === noteId);
+  if (!note || note.kind === 'system' || !patch.body.trim()) return;
+  const body = patch.body.trim();
+  const author = patch.author === undefined ? note.author : patch.author.trim();
+  if (body === note.body && author === note.author) return;
+  note.body = body;
+  note.author = author;
+  note.edited_at = wibIso();
+  note.edited_by = editor;
+}
+
+/**
+ * Remove a timeline entry (not automatic ones). The issue's follow-up clock is recalculated from what's left,
+ * so deleting a mistaken "sudah FU" doesn't keep the issue looking followed up.
+ */
+export function deleteNote(db: DB, noteId: string): void {
+  const idx = db.notes.findIndex((n) => n.id === noteId);
+  if (idx < 0 || db.notes[idx].kind === 'system') return;
+  const [note] = db.notes.splice(idx, 1);
+  const item = db.items.find((i) => i.id === note.item_id);
+  if (!item) return;
+  const dates = db.notes
+    .filter((n) => n.item_id === item.id && n.date_precision !== 'unknown')
+    .map((n) => n.created_at)
+    .concat(item.created_at);
+  item.last_activity_at = dates.sort().at(-1)!;
+  item.updated_at = wibIso();
 }
 
 /** An open issue with the same ticket number, to warn before creating a duplicate. */
