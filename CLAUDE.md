@@ -41,8 +41,18 @@ Notes are a mix of Bahasa Indonesia and English.
 - Cross-check against the mailbox for new threads and replies, and flag stale items (>48h without follow-up).
 - Auto-archive items in passive states to the T2 incident report, while keeping them trackable.
 
+## Tech
+
+- React (Vite + TypeScript), standard layout at the repo root (`src/`). There is no backend, by the user's choice: keep it simple first.
+- Storage is CSV files in the repo's `data/` folder. `npm run dev` (and `npm run preview`) serve a small file API from `vite.config.ts` (`/api/files/<table>.csv`), and the app connects to it automatically. A static build with no dev server falls back to a folder picker (File System Access API, Chrome/Edge) or browser storage. `src/lib/storage.ts` is the only place that does file I/O. Every mutation is re-read → apply → write the changed tables (`mutateDB`). That's how teammates sharing a synced folder avoid overwriting each other. Keep all mutations as pure functions in `lib/ops.ts`.
+- All CSV values are strings. Table columns are defined in `lib/types.ts` (`TABLES`). Adding a column is backward compatible because missing columns parse as `''`.
+- Times are WIB `+07:00` ISO strings, from `lib/shift.ts` (`wibIso`, `shiftAt`). Don't use `new Date().toISOString()` for stored values.
+- The UI text is a mix of Bahasa Indonesia and English, like the team's own messages. The generated HO text follows the team's existing format (`lib/handoverText.ts`).
+- Gmail cross-checking (phase 2) will need a backend. It's not built yet.
+- Tests: `npm test` (vitest, `src/lib/lib.test.ts`). Fixtures must be sanitized samples. Real HO text and generated data go in `data/`, which is committed on purpose so colleagues can share it. The repo must therefore be private. `npm run seed -- <ho.txt> [outDir]` turns HO text into CSVs.
+
 ## Conventions
 
 - Treat ticket IDs (`INCM-...`, `CRQ...`) as the primary keys for linking items, emails and sheets.
 - Dates: store them in ISO 8601 with the WIB (+07:00) timezone. Show them as `DD/MM HH:mm` in HO messages.
-- Do not commit real customer data, colleague names or emails, or internal doc/sheet links. Use sanitized samples for fixtures.
+- Real data belongs only in `data/`. Keep it out of source code and test fixtures, which must use sanitized samples. Never push while the GitHub repo is public.
