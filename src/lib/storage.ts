@@ -9,7 +9,7 @@ import { parseTable, toCsv } from './csv';
 import { TABLES, type DB, type Task } from './types';
 
 export interface Backend {
-  kind: 'server' | 'folder' | 'browser';
+  kind: 'server' | 'static' | 'folder' | 'browser';
   name: string;
   read(file: string): Promise<string | null>;
   write(file: string, text: string): Promise<void>;
@@ -66,6 +66,46 @@ export async function detectServer(): Promise<string | null> {
     return ((await res.json()) as { dir: string }).dir;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Static hosting (Netlify): data/*.csv is bundled read-only at /data/. Edits are kept in this browser.
+ * When a new deploy ships different data, files this browser has NOT edited follow the new version;
+ * files it has edited keep the local copy.
+ */
+export function staticBackend(): Backend {
+  const LOCAL = (f: string) => `t2:static:local:${f}`;
+  const BASE = (f: string) => `t2:static:base:${f}`;
+  return {
+    kind: 'static',
+    name: 'data (deploy)',
+    async read(file) {
+      const res = await fetch(`/data/${file}`, { cache: 'no-store' });
+      const bundled = res.ok ? await res.text() : '';
+      const shipped = bundled.startsWith('id,') ? bundled : null;
+      const local = localStorage.getItem(LOCAL(file));
+      const base = localStorage.getItem(BASE(file));
+      if (local !== null && local !== base) return local; // edited here: keep it
+      if (shipped !== null) {
+        localStorage.setItem(BASE(file), shipped);
+        localStorage.setItem(LOCAL(file), shipped);
+      }
+      return shipped ?? local;
+    },
+    async write(file, text) {
+      localStorage.setItem(LOCAL(file), text);
+    },
+  };
+}
+
+/** True when the deployed site ships bundled data (see vite.config.ts generateBundle). */
+export async function detectStaticData(): Promise<boolean> {
+  try {
+    const res = await fetch('/data/items.csv', { cache: 'no-store' });
+    return res.ok && (await res.text()).startsWith('id,');
+  } catch {
+    return false;
   }
 }
 

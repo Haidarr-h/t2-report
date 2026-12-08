@@ -20,7 +20,7 @@ Data is stored as CSV files in `data/` (`items.csv`, `notes.csv`, `handovers.csv
 
 `data/` is committed on purpose so colleagues get the same data. It contains real incident data, so **this repo must be private**. Edits from different people only meet through git (commit / pull).
 
-If the app is deployed as a static site without the dev server, it asks for a folder instead (Chrome/Edge) or uses browser-only storage.
+On a static deploy (Netlify, using `netlify.toml`), `data/*.csv` is bundled into the site and loads automatically. Edits there are saved only in that visitor's browser. To change the data for everyone, edit it with `npm run dev`, then commit and push, which redeploys. Files a browser hasn't edited pick up the new deploy's data.
 
 ## Run
 

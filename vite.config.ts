@@ -68,6 +68,13 @@ function csvFolderApi(): Plugin {
     name: 't2-csv-folder-api',
     configureServer: (server) => void server.middlewares.use(handler),
     configurePreviewServer: (server) => void server.middlewares.use(handler),
+    // Static builds (Netlify) have no server: ship data/*.csv as /data/*.csv so the app can load them.
+    generateBundle() {
+      for (const file of FILES) {
+        const p = path.join(DATA_DIR, file);
+        if (fs.existsSync(p)) this.emitFile({ type: 'asset', fileName: `data/${file}`, source: fs.readFileSync(p, 'utf8') });
+      }
+    },
   };
 }
 

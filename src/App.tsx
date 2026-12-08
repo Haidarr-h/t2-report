@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppCtx, type Ctx } from './context';
 import { fmtShiftRange, fmtShortDate, shiftAt } from './lib/shift';
-import { browserBackend, detectServer, serverBackend, emptyDB, ensurePermission, folderBackend, initStorage, kvGet, kvSet, loadDB, mutateDB, pickFolder, type Backend } from './lib/storage';
+import { browserBackend, detectServer, detectStaticData, serverBackend, staticBackend, emptyDB, ensurePermission, folderBackend, initStorage, kvGet, kvSet, loadDB, mutateDB, pickFolder, type Backend } from './lib/storage';
 import type { DB } from './lib/types';
 import { latestHandover } from './lib/selectors';
 import { ackHandover } from './lib/ops';
@@ -66,7 +66,8 @@ export default function App() {
   useEffect(() => {
     detectServer()
       .then(async (dir) => {
-        if (dir) await connect(serverBackend(dir));
+        if (dir) return connect(serverBackend(dir));
+        if (await detectStaticData()) return connect(staticBackend());
       })
       .catch((e) => setError(String(e)))
       .finally(() => setDetecting(false));
@@ -188,8 +189,17 @@ export default function App() {
         <button className="ghost small" onClick={reload} title="Re-read CSV files">
           ↻
         </button>
-        <span className="storage" title={backend.kind === 'browser' ? 'Browser storage (this device only)' : 'CSV folder'}>
-          {backend.kind === 'browser' ? '💾 browser' : `📁 ${backend.name}`}
+        <span
+          className="storage"
+          title={
+            backend.kind === 'static'
+              ? 'Data dari deploy; perubahan disimpan di browser ini saja'
+              : backend.kind === 'browser'
+                ? 'Browser storage (this device only)'
+                : 'CSV folder'
+          }
+        >
+          {backend.kind === 'static' ? '🌐 deploy + browser' : backend.kind === 'browser' ? '💾 browser' : `📁 ${backend.name}`}
         </span>
         <button className="ghost small me" onClick={() => setEditingName(true)} title="Change name">
           {me || 'Set name'}

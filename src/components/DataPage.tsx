@@ -39,7 +39,12 @@ export default function DataPage({ onDisconnect }: { onDisconnect: () => void })
       </div>
       <section className="card">
         <h3>Penyimpanan</h3>
-        {backend.kind === 'server' ? (
+        {backend.kind === 'static' ? (
+          <p className="banner warn">
+            Data dimuat dari folder <code>data/</code> yang ikut di-deploy. Perubahan di sini hanya tersimpan di browser ini, tidak kembali ke repo dan tidak
+            terlihat oleh orang lain. Untuk update data untuk semua orang: ubah <code>data/</code> lewat <code>npm run dev</code>, commit & push.
+          </p>
+        ) : backend.kind === 'server' ? (
           <p>
             CSV di folder <code>{backend.name}/</code> di repo, dibaca & ditulis langsung lewat <code>npm run dev</code>. File:{' '}
             {Object.values(TABLES).map((t) => <code key={t.file}>{t.file} </code>)}
@@ -62,7 +67,7 @@ export default function DataPage({ onDisconnect }: { onDisconnect: () => void })
           <button onClick={() => fileInput.current?.click()}>Upload CSV (timpa)</button>
           <input ref={fileInput} type="file" accept=".csv" multiple hidden onChange={(e) => upload(e.target.files)} />
           <div className="spacer" />
-          {backend.kind !== 'server' && (
+          {(backend.kind === 'folder' || backend.kind === 'browser') && (
             <button className="ghost" onClick={onDisconnect}>
               Ganti penyimpanan…
             </button>
