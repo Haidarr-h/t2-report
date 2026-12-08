@@ -5,7 +5,7 @@ import { createItem, findOpenByTicket } from '../lib/ops';
 const TICKET = /INCM-\d{8}-\d{8}/;
 
 export default function IssueForm({ onClose }: { onClose: (id?: string) => void }) {
-  const { db, me, rememberMe, mutate, toast } = useApp();
+  const { db, me, mutate, toast } = useApp();
   const [subject, setSubject] = useState('');
   const [ticket, setTicket] = useState('');
   const [raisedBy, setRaisedBy] = useState(me);
@@ -20,7 +20,6 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
     await mutate((d) => {
       id = createItem(d, { subject, ticket_id: ticket, raised_by: raisedBy });
     });
-    rememberMe(raisedBy);
     toast('Issue created');
     onClose(id);
   };

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppCtx, type Ctx } from './context';
-import { browserBackend, detectServer, detectStaticData, emptyDB, initStorage, loadDB, mutateDB, serverBackend, staticBackend, type Backend } from './lib/storage';
+import { accessToken, googleConfigured, lastUser, SHEET_ID, signOut, type GoogleUser } from './lib/google';
+import { localStore, sheetsStore, SheetsError, type Store } from './lib/store';
 import { getTheme, setTheme, type ThemePref } from './lib/theme';
 import type { DB } from './lib/types';
 import Sidebar, { PAGES, type Page } from './components/Sidebar';
@@ -8,24 +9,34 @@ import Dashboard from './components/Dashboard';
 import WorkItems, { type View } from './components/WorkItems';
 import IssueDrawer from './components/IssueDrawer';
 import IssueForm from './components/IssueForm';
+import ImportCsv from './components/ImportCsv';
+import SignIn from './components/SignIn';
 import { IconPlus, IconSearch } from './components/Icons';
 
 const POLL_MS = 20_000;
 const VIEWS: View[] = ['open', 'stale', 'mine', 'closed', 'all'];
+type Route = { page: Page | 'import'; view: View };
 
-/** #dashboard | #work-items | #work-items/<view> */
-function readRoute(): { page: Page; view: View } {
+/** #dashboard | #work-items | #work-items/<view> | #import */
+function readRoute(): Route {
   const [p, v] = location.hash.slice(1).split('/');
-  const page: Page = p === 'work-items' ? 'work-items' : 'dashboard';
+  const page = p === 'work-items' ? 'work-items' : p === 'import' ? 'import' : 'dashboard';
   const view = (VIEWS as string[]).includes(v) ? (v as View) : 'open';
   return { page, view };
 }
 
+type Auth = { state: 'signed-in'; user: GoogleUser | null } | { state: 'signed-out'; expired: boolean; error?: string };
+
+function initialAuth(): Auth {
+  if (!googleConfigured) return { state: 'signed-in', user: null }; // local demo mode
+  const u = lastUser();
+  return u && accessToken() ? { state: 'signed-in', user: u } : { state: 'signed-out', expired: !!u };
+}
+
 export default function App() {
-  const [backend, setBackend] = useState<Backend | null>(null);
-  const [db, setDb] = useState<DB>(emptyDB());
+  const [auth, setAuth] = useState<Auth>(initialAuth);
+  const [db, setDb] = useState<DB | null>(null);
   const [now, setNow] = useState(Date.now());
-  const [me, setMe] = useState(() => localStorage.getItem('t2:me') ?? '');
   const [error, setError] = useState('');
   const [toastMsg, setToastMsg] = useState('');
   const [theme, setThemeState] = useState<ThemePref>(getTheme);
@@ -34,96 +45,104 @@ export default function App() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
+  const signedIn = auth.state === 'signed-in';
+  const user = signedIn ? auth.user : null;
+  const store: Store = useMemo(() => (googleConfigured ? sheetsStore(SHEET_ID, accessToken) : localStore()), []);
+
   useEffect(() => {
     const onHash = () => setRoute(readRoute());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const connect = useCallback(async (b: Backend) => {
-    await initStorage(b);
-    setDb((await loadDB(b)).db);
-    setBackend(b);
+  /** Session expired / no access → back to the sign-in screen (data in the sheet is untouched). */
+  const handleError = useCallback((e: unknown, what: string) => {
+    if (e instanceof SheetsError && e.status === 401) return setAuth({ state: 'signed-out', expired: true });
+    if (e instanceof SheetsError && (e.status === 403 || e.status === 404)) return setAuth({ state: 'signed-out', expired: false, error: e.message });
+    setError(`${what}: ${(e as Error).message ?? String(e)}`);
   }, []);
 
-  // Open the data automatically: the repo's data/ via the dev server, else the data bundled in the
-  // deploy, else (no data anywhere) this browser's own storage.
-  useEffect(() => {
-    (async () => {
-      const dir = await detectServer();
-      if (dir) return connect(serverBackend(dir));
-      if (await detectStaticData()) return connect(staticBackend());
-      return connect(browserBackend());
-    })().catch((e) => setError(`Could not load data: ${String(e)}`));
-  }, [connect]);
-
   const reload = useCallback(async () => {
-    if (!backend) return;
+    if (!signedIn) return;
+    if (googleConfigured && !accessToken()) return setAuth({ state: 'signed-out', expired: true });
     try {
-      setDb((await loadDB(backend)).db);
+      setDb(await store.load());
+      setError('');
     } catch (e) {
-      setError(`Could not read data: ${String(e)}`);
+      handleError(e, 'Could not load data');
     }
-  }, [backend]);
+  }, [signedIn, store, handleError]);
 
-  const mutate = useCallback(
-    async (fn: (db: DB) => void) => {
-      if (!backend) return;
-      try {
-        setDb(await mutateDB(backend, fn));
-        setError('');
-      } catch (e) {
-        setError(`Could not save: ${String(e)}`);
-        throw e;
-      }
-    },
-    [backend],
-  );
+  useEffect(() => {
+    reload();
+  }, [reload]);
 
   useEffect(() => {
     const clock = setInterval(() => setNow(Date.now()), 30_000);
-    if (!backend) return () => clearInterval(clock);
-    const poll = setInterval(reload, POLL_MS);
+    if (!signedIn) return () => clearInterval(clock);
+    const poll = setInterval(() => document.visibilityState === 'visible' && reload(), POLL_MS);
     window.addEventListener('focus', reload);
     return () => {
       clearInterval(clock);
       clearInterval(poll);
       window.removeEventListener('focus', reload);
     };
-  }, [backend, reload]);
+  }, [signedIn, reload]);
+
+  const mutate = useCallback(
+    async (fn: (db: DB) => void) => {
+      try {
+        setDb(await store.mutate(fn));
+        setError('');
+      } catch (e) {
+        handleError(e, 'Could not save');
+        throw e;
+      }
+    },
+    [store, handleError],
+  );
 
   const toast = useCallback((msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(''), 2500);
   }, []);
 
-  const rememberMe = useCallback((name: string) => {
-    const n = name.trim();
-    if (!n) return;
-    setMe(n);
-    try {
-      localStorage.setItem('t2:me', n);
-    } catch {
-      /* ignore */
-    }
+  const doSignOut = useCallback(() => {
+    signOut();
+    setDb(null);
+    setAuth({ state: 'signed-out', expired: false });
   }, []);
 
-  if (!backend) return <div className="loading muted">{error || 'Loading data…'}</div>;
+  if (auth.state === 'signed-out') {
+    return (
+      <SignIn
+        expired={auth.expired}
+        error={auth.error}
+        onSwitchAccount={doSignOut}
+        onSignedIn={(u) => {
+          setError('');
+          setAuth({ state: 'signed-in', user: u });
+        }}
+      />
+    );
+  }
+  if (!db) return <div className="loading muted">{error || 'Loading data…'}</div>;
 
   const ctx: Ctx = {
     db,
-    backend,
+    store,
     now,
-    me,
-    rememberMe,
+    user,
+    me: user?.name ?? 'Local user',
     mutate,
     toast,
+    signOut: doSignOut,
     q,
     setQ,
     openIssue: setOpenId,
     newIssue: () => setCreating(true),
   };
-  const pageLabel = PAGES.find((p) => p.id === route.page)!.label;
+  const pageLabel = route.page === 'import' ? 'Import' : PAGES.find((p) => p.id === route.page)!.label;
 
   return (
     <AppCtx.Provider value={ctx}>
@@ -163,9 +182,16 @@ export default function App() {
             </button>
           </header>
 
+          {!googleConfigured && (
+            <div className="banner warn page-banner">Local demo mode: Google sign-in isn't configured, so data is saved in this browser only.</div>
+          )}
           {error && <div className="banner error">{error}</div>}
 
-          <main className="content">{route.page === 'dashboard' ? <Dashboard /> : <WorkItems view={route.view} />}</main>
+          <main className="content">
+            {route.page === 'dashboard' && <Dashboard />}
+            {route.page === 'work-items' && <WorkItems view={route.view} />}
+            {route.page === 'import' && <ImportCsv />}
+          </main>
         </div>
       </div>
 

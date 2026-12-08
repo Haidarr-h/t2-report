@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useApp } from '../context';
 import type { ThemePref } from '../lib/theme';
 import Avatar from './Avatar';
-import { IconDashboard, IconList, IconMonitor, IconMoon, IconSun } from './Icons';
+import { IconDashboard, IconList, IconLogOut, IconMonitor, IconMoon, IconSun } from './Icons';
 
 export type Page = 'dashboard' | 'work-items';
 
@@ -12,13 +12,13 @@ export const PAGES: { id: Page; label: string; icon: ReactNode }[] = [
 ];
 
 interface Props {
-  page: Page;
+  page: Page | 'import';
   theme: ThemePref;
   onTheme: (t: ThemePref) => void;
 }
 
 export default function Sidebar({ page, theme, onTheme }: Props) {
-  const { me, rememberMe, db } = useApp();
+  const { me, user, signOut, db } = useApp();
   const open = db.items.filter((i) => i.status === 'open').length;
 
   return (
@@ -60,20 +60,20 @@ export default function Sidebar({ page, theme, onTheme }: Props) {
           </div>
         </div>
 
-        <button
-          className="sb-user"
-          title="Change your name"
-          onClick={() => {
-            const n = prompt('Your name (used for "Raised by" and timeline updates):', me);
-            if (n !== null) rememberMe(n);
-          }}
-        >
-          <Avatar name={me} size={36} />
-          <div className="sb-user-text">
-            <div className="sb-user-name">{me || 'Set your name'}</div>
-            <div className="sb-user-role">T2 team member</div>
+        <div className="sb-user-row">
+          <div className="sb-user" title={user?.email}>
+            {user?.picture ? <img className="avatar-img" src={user.picture} alt="" width={36} height={36} referrerPolicy="no-referrer" /> : <Avatar name={me} size={36} />}
+            <div className="sb-user-text">
+              <div className="sb-user-name">{me}</div>
+              <div className="sb-user-role">{user?.email ?? 'Local demo'}</div>
+            </div>
           </div>
-        </button>
+          {user && (
+            <button className="sb-logout" onClick={signOut} title="Sign out" aria-label="Sign out">
+              <IconLogOut size={18} />
+            </button>
+          )}
+        </div>
       </div>
     </aside>
   );

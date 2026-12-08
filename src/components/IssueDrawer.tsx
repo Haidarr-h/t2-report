@@ -7,10 +7,10 @@ import type { Note } from '../lib/types';
 import { IconPencil, IconTrash } from './Icons';
 
 export default function IssueDrawer({ id, onClose }: { id: string; onClose: () => void }) {
-  const { db, now, me, rememberMe, mutate, toast } = useApp();
+  const { db, now, me, mutate, toast } = useApp();
   const item = db.items.find((i) => i.id === id);
   const [body, setBody] = useState('');
-  const [by, setBy] = useState(me);
+  const by = me; // author = signed-in Google account
   const [editing, setEditing] = useState(false);
   const [subject, setSubject] = useState(item?.subject ?? '');
   const [ticket, setTicket] = useState(item?.ticket_id ?? '');
@@ -29,7 +29,6 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
 
   const run = async (fn: Parameters<typeof mutate>[0], msg: string) => {
     await mutate(fn);
-    rememberMe(by);
     toast(msg);
   };
 
@@ -65,7 +64,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                   <button
                     className="primary small"
                     disabled={!subject.trim() || needName}
-                    title={needName ? 'Fill in your name under "By" first' : ''}
+                    title={needName ? 'Sign in first' : ''}
                     onClick={async () => {
                       await run((d) => editItem(d, id, { subject, ticket_id: ticket, raised_by: raisedBy }, by.trim()), 'Saved');
                       setEditing(false);
@@ -131,10 +130,9 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
           </>
         )}
         <div className="row wrap">
-          <label className="inline">
-            By
-            <input className="name-input" value={by} onChange={(e) => setBy(e.target.value)} placeholder="Your name" />
-          </label>
+          <span className="muted small">
+            Posting as <strong>{by}</strong>
+          </span>
           <div className="spacer" />
           {closed ? (
             <button disabled={needName} onClick={() => run((d) => reopenItem(d, id, by.trim()), 'Issue reopened')}>
@@ -163,7 +161,6 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
             </>
           )}
         </div>
-        {needName && <p className="muted small">Fill in your name under “By” so the timeline records who made the update.</p>}
 
         <h3>Timeline</h3>
         <ol className="timeline">
@@ -260,7 +257,7 @@ function TimelineEntry({ note: n, editor, onSave, onDelete }: EntryProps) {
             }}
           />
           <div className="row">
-            {!editor && <span className="muted small">Fill in your name under “By” first.</span>}
+            
             <div className="spacer" />
             <button className="ghost small" onClick={() => setEditing(false)}>
               Cancel

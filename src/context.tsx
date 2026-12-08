@@ -1,16 +1,19 @@
 import { createContext, useContext } from 'react';
-import type { Backend } from './lib/storage';
+import type { GoogleUser } from './lib/google';
+import type { Store } from './lib/store';
 import type { DB } from './lib/types';
 
 export interface Ctx {
   db: DB;
-  backend: Backend;
+  store: Store;
   now: number;
-  /** Last name typed in a "raised by" / "updated by" field, used to prefill the next one. */
+  /** Signed-in Google user (null in local demo mode). */
+  user: GoogleUser | null;
+  /** Name used as author of updates: the Google account name, or "Local user" in demo mode. */
   me: string;
-  rememberMe: (name: string) => void;
   mutate: (fn: (db: DB) => void) => Promise<void>;
   toast: (msg: string) => void;
+  signOut: () => void;
   /** Global search (top bar). */
   q: string;
   setQ: (q: string) => void;

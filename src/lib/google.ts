@@ -1,0 +1,110 @@
+// Google sign-in (Google Identity Services, token flow). Each person signs in with their own company
+// Google account; the app then reads/writes the sheet as that person. No secret is stored anywhere:
+// the Client ID is public by design, and the access token is short-lived (≈1h) and kept in this browser.
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+declare global {
+  interface Window {
+    google?: any;
+  }
+}
+
+export const CLIENT_ID: string = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
+export const SHEET_ID: string = import.meta.env.VITE_SHEET_ID ?? '';
+export const googleConfigured = !!(CLIENT_ID && SHEET_ID);
+
+const SCOPES = 'https://www.googleapis.com/auth/spreadsheets openid email profile';
+const TOKEN_KEY = 't2:google';
+
+export interface GoogleUser {
+  name: string;
+  email: string;
+  picture: string;
+}
+
+interface Saved {
+  accessToken: string;
+  expiresAt: number;
+  user: GoogleUser;
+}
+
+let saved: Saved | null = read();
+
+function read(): Saved | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(TOKEN_KEY) ?? 'null') as Saved | null;
+    return s && s.accessToken ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+function write(s: Saved | null) {
+  saved = s;
+  try {
+    if (s) localStorage.setItem(TOKEN_KEY, JSON.stringify(s));
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage blocked: keep it in memory for this tab */
+  }
+}
+
+/** A valid access token, or null when signed out / expired (with a 1-minute safety margin). */
+export function accessToken(): string | null {
+  return saved && saved.expiresAt - 60_000 > Date.now() ? saved.accessToken : null;
+}
+
+/** The last signed-in user, even if the token expired (used to pre-select the account on re-sign-in). */
+export function lastUser(): GoogleUser | null {
+  return saved?.user ?? null;
+}
+
+let gisLoading: Promise<void> | null = null;
+function loadGis(): Promise<void> {
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  gisLoading ??= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => {
+      gisLoading = null;
+      reject(new Error('Could not load Google sign-in. Check your connection.'));
+    };
+    document.head.appendChild(s);
+  });
+  return gisLoading;
+}
+
+/** Opens Google's sign-in popup. Must be called from a click (browsers block popups otherwise). */
+export async function signIn(): Promise<GoogleUser> {
+  await loadGis();
+  const hint = saved?.user.email;
+  const resp: any = await new Promise((resolve, reject) => {
+    const client = window.google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID,
+      scope: SCOPES,
+      hint,
+      // Returning users who already consented get a quick popup that closes by itself.
+      prompt: hint ? '' : undefined,
+      callback: (r: any) => (r.error ? reject(new Error(r.error_description || r.error)) : resolve(r)),
+      error_callback: (e: any) =>
+        reject(new Error(e?.type === 'popup_closed' ? 'Sign-in was cancelled.' : e?.message || 'Sign-in failed.')),
+    });
+    client.requestAccessToken();
+  });
+
+  const info = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: `Bearer ${resp.access_token}` },
+  }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('Could not read your Google profile.'))));
+
+  const user: GoogleUser = { name: info.name || info.email, email: info.email, picture: info.picture ?? '' };
+  write({ accessToken: resp.access_token, expiresAt: Date.now() + Number(resp.expires_in ?? 3600) * 1000, user });
+  return user;
+}
+
+export function signOut(): void {
+  const t = saved?.accessToken;
+  write(null);
+  if (t && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(t, () => {});
+}

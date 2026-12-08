@@ -1,88 +1,14 @@
-// Storage backends, picked automatically in App:
-//   server  – the repo's data/ folder via the Vite dev/preview server (vite.config.ts)
-//   static  – data/*.csv bundled into a static deploy (Netlify); edits stay in this browser
-//   browser – localStorage only, when no data is found at all
-//
-// Every change re-reads the files, applies the change, and writes back only the tables that
-// changed, so a stale in-memory copy never overwrites newer data.
+// CSV-text storage in localStorage (local demo mode when Google isn't configured) plus the
+// read → apply → write-changed-tables helper. The Google Sheet store lives in store.ts.
 
 import { parseTable, toCsv } from './csv';
 import { TABLES, type DB } from './types';
 
 export interface Backend {
-  kind: 'server' | 'static' | 'browser';
+  kind: 'browser';
   name: string;
   read(file: string): Promise<string | null>;
   write(file: string, text: string): Promise<void>;
-}
-
-/** The repo's data/ folder, served by the Vite dev/preview server (see vite.config.ts). */
-export function serverBackend(dir: string): Backend {
-  return {
-    kind: 'server',
-    name: dir,
-    async read(file) {
-      const res = await fetch(`/api/files/${file}`, { cache: 'no-store' });
-      if (res.status === 404) return null;
-      if (!res.ok) throw new Error(`Read ${file} failed: HTTP ${res.status}`);
-      return res.text();
-    },
-    async write(file, text) {
-      const res = await fetch(`/api/files/${file}`, { method: 'PUT', body: text, headers: { 'Content-Type': 'text/csv' } });
-      if (!res.ok) throw new Error(`Write ${file} failed: HTTP ${res.status}`);
-    },
-  };
-}
-
-/** Returns the data folder name when the app runs on the dev/preview server, else null (static hosting). */
-export async function detectServer(): Promise<string | null> {
-  try {
-    const res = await fetch('/api/info', { cache: 'no-store' });
-    if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return null;
-    return ((await res.json()) as { dir: string }).dir;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Static hosting (Netlify): data/*.csv is bundled read-only at /data/. Edits are kept in this browser.
- * When a new deploy ships different data, files this browser has NOT edited follow the new version;
- * files it has edited keep the local copy.
- */
-export function staticBackend(): Backend {
-  const LOCAL = (f: string) => `t2:static:local:${f}`;
-  const BASE = (f: string) => `t2:static:base:${f}`;
-  return {
-    kind: 'static',
-    name: 'data (deploy)',
-    async read(file) {
-      const res = await fetch(`/data/${file}`, { cache: 'no-store' });
-      const bundled = res.ok ? await res.text() : '';
-      const shipped = bundled.startsWith('id,') ? bundled : null;
-      const local = localStorage.getItem(LOCAL(file));
-      const base = localStorage.getItem(BASE(file));
-      if (local !== null && local !== base) return local; // edited here: keep it
-      if (shipped !== null) {
-        localStorage.setItem(BASE(file), shipped);
-        localStorage.setItem(LOCAL(file), shipped);
-      }
-      return shipped ?? local;
-    },
-    async write(file, text) {
-      localStorage.setItem(LOCAL(file), text);
-    },
-  };
-}
-
-/** True when the deployed site ships bundled data (see vite.config.ts generateBundle). */
-export async function detectStaticData(): Promise<boolean> {
-  try {
-    const res = await fetch('/data/items.csv', { cache: 'no-store' });
-    return res.ok && (await res.text()).startsWith('id,');
-  } catch {
-    return false;
-  }
 }
 
 export function browserBackend(): Backend {

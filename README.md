@@ -7,15 +7,20 @@ A simple issue tracker for the T2 (L2 application / production support) team, to
 
 Every timeline entry records who wrote it, which shift (S1/S2/S3) and the time in WIB. Open issues with no update for more than 48h are flagged.
 
-## Storage: CSV files in `data/`, no backend
+## Data: a Google Sheet, with Google sign-in
 
-Data is stored as CSV files in `data/` (`items.csv`, `notes.csv`). `npm run dev` opens that folder automatically: the dev server reads and writes it, so there's no setup screen. To use another folder, set `T2_DATA_DIR=/path npm run dev`.
+Everyone signs in with their **company Google account**. The app reads and writes the "T2 Report" Google Sheet (tabs `issues` and `timeline`) **as that person**:
 
-`data/` is committed on purpose so colleagues get the same data. It contains real incident data, so **this repo must be private**. Edits from different people only meet through git (commit / pull).
+- Only people the sheet is shared with can see or change the data. Anyone else gets "no access".
+- There is no backend and no stored secret. The OAuth Client ID and Sheet ID are public identifiers, set in `.env` locally and as Netlify environment variables.
+- Timeline authors come from the Google account.
+- Saving writes only the rows that changed, so people editing at the same time don't overwrite each other.
 
-There is no setup screen: the app opens onto the data straight away. The name typed in "Raised by" / "Oleh" is remembered in the browser.
+Setup: copy `.env.example` to `.env` and fill in both values. In Google Cloud, the OAuth client's *Authorized JavaScript origins* must include `http://localhost:5173` and the Netlify URL.
 
-On a static deploy (Netlify, using `netlify.toml`), `data/*.csv` is bundled into the site and loads automatically. Edits there are saved only in that visitor's browser. To change the data for everyone, edit it with `npm run dev`, then commit and push, which redeploys. Files a browser hasn't edited pick up the new deploy's data.
+Without `.env`, the app runs in local demo mode (browser storage only).
+
+One-time import of old CSV data: open `#import` in the app and pick `items.csv` and `notes.csv`.
 
 ## Run
 
@@ -23,7 +28,7 @@ On a static deploy (Netlify, using `netlify.toml`), `data/*.csv` is bundled into
 npm install
 npm run dev        # http://localhost:5173
 npm test           # unit tests
-npm run build      # static build in dist/
+npm run build      # static build in dist/ (needs VITE_* env vars)
 ```
 
 The build is a plain static site. Anyone can open `dist/` through any static host, or run `npm run preview`.

@@ -56,15 +56,15 @@ The handover generator, import, recurring tasks, announcements and statuses were
 ## Tech
 
 - React (Vite + TypeScript), standard layout at the repo root (`src/`). There is no backend, by the user's choice: keep it simple first.
-- Storage is CSV files in the repo's `data/` folder. `npm run dev` (and `npm run preview`) serve a small file API from `vite.config.ts` (`/api/files/<table>.csv`), and the app connects to it automatically. A static build (Netlify) bundles `data/*.csv` and loads it automatically, keeping edits in the visitor's browser (`staticBackend`). With no data at all, it falls back to browser storage. There is no setup screen. The author name is typed in the form and remembered in localStorage. `src/lib/storage.ts` is the only place that does file I/O. Every mutation is re-read → apply → write the changed tables (`mutateDB`). That's how teammates sharing a synced folder avoid overwriting each other. Keep all mutations as pure functions in `lib/ops.ts`.
+- Storage is the **"T2 Report" Google Sheet**, with tabs `issues` and `timeline`; the columns come from `TABLES` in `lib/types.ts`. It is read and written from the browser with each user's own Google OAuth token (`lib/google.ts`, Google Identity Services token flow, scope `spreadsheets`). The OAuth app is "Internal" to the company Workspace. `lib/store.ts`'s `sheetsStore` re-reads, applies the change, then writes only the changed rows (`diffRows`): updates in place, deletes bottom-up, appends with `valueInputOption=RAW`. Never put a service-account key or API secret in `VITE_*` vars, because they end up in the browser bundle. Config: `VITE_GOOGLE_CLIENT_ID`, `VITE_SHEET_ID` (`.env`, gitignored; Netlify env vars). Without them the app falls back to `localStore` (browser only). `data/` is gitignored and no longer used.
 - All CSV values are strings. Table columns are defined in `lib/types.ts` (`TABLES`). Adding a column is backward compatible because missing columns parse as `''`.
 - Times are WIB `+07:00` ISO strings, from `lib/shift.ts` (`wibIso`, `shiftAt`). Don't use `new Date().toISOString()` for stored values.
 - The UI text is a mix of Bahasa Indonesia and English, like the team's own messages. 
 - Gmail cross-checking (phase 2) will need a backend. It's not built yet.
-- Tests: `npm test` (vitest, `src/lib/lib.test.ts`). Fixtures must be sanitized samples. Real HO text and generated data go in `data/`, which is committed on purpose so colleagues can share it. The repo must therefore be private.
+- Tests: `npm test` (vitest, `src/lib/lib.test.ts`). Fixtures must be sanitized samples. Old CSV data can be imported once via the hidden `#import` page.
 
 ## Conventions
 
 - Treat ticket IDs (`INCM-...`, `CRQ...`) as the primary keys for linking items, emails and sheets.
 - Dates: store them in ISO 8601 with the WIB (+07:00) timezone. Show them as `DD/MM HH:mm` in HO messages.
-- Real data belongs only in `data/`. Keep it out of source code and test fixtures, which must use sanitized samples. Never push while the GitHub repo is public.
+- Real data lives only in the Google Sheet. Never commit it (`data/` is gitignored). Test fixtures must be sanitized samples.

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, reopenItem } from './ops';
+import { addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem } from './ops';
+import { diffRows } from './store';
 import { isStale, lastUpdate, notesOf } from './selectors';
 import { shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
@@ -145,5 +146,36 @@ describe('storage', () => {
     const db = await mutateDB(b, (d) => addNote(d, d.items[0].id, { author: 'A', body: 'update' }));
     expect(db.items.map((i) => i.subject)).toEqual(['first', 'second']);
     expect(files.get(TABLES.items.file)!.split('\n')[0]).toBe(TABLES.items.cols.join(','));
+  });
+});
+
+describe('sheet sync', () => {
+  it('diffs rows by id: only changed rows are updated, new ones appended, removed ones deleted', () => {
+    const cols = ['id', 'body'];
+    const before = [
+      { id: 'a', body: 'same' },
+      { id: 'b', body: 'old' },
+      { id: 'c', body: 'gone' },
+    ];
+    const after = [
+      { id: 'a', body: 'same' },
+      { id: 'b', body: 'new' },
+      { id: 'd', body: 'added' },
+    ];
+    expect(diffRows(before, after, cols)).toEqual({
+      updates: [{ id: 'b', body: 'new' }],
+      appends: [{ id: 'd', body: 'added' }],
+      deletes: ['c'],
+    });
+  });
+
+  it('imports CSV rows once; re-running skips existing ids', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+    const items = [{ ...db.items[0] }, { ...db.items[0], id: 'other', subject: 'y' }];
+    const notes = [{ ...db.notes[0] }, { ...db.notes[0], id: 'n2', item_id: 'other' }];
+    expect(importRows(db, items, notes)).toEqual({ items: 1, notes: 1 });
+    expect(importRows(db, items, notes)).toEqual({ items: 0, notes: 0 });
+    expect(db.items.map((i) => i.id)).toEqual([id, 'other']);
   });
 });

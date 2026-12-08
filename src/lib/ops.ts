@@ -2,7 +2,7 @@
 
 import { newId } from './storage';
 import { shiftAt, wibIso } from './shift';
-import type { DB, Item, NoteKind } from './types';
+import type { DB, Item, Note, NoteKind } from './types';
 
 export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
@@ -117,4 +117,15 @@ export function deleteNote(db: DB, noteId: string): void {
 export function findOpenByTicket(db: DB, ticket: string): Item | undefined {
   const t = ticket.trim();
   return t ? db.items.find((i) => i.status === 'open' && i.ticket_id === t) : undefined;
+}
+
+/** Add issues and timeline entries whose id isn't in the data yet (one-time CSV import). */
+export function importRows(db: DB, items: Item[], notes: Note[]): { items: number; notes: number } {
+  const haveItems = new Set(db.items.map((i) => i.id));
+  const haveNotes = new Set(db.notes.map((n) => n.id));
+  const newItems = items.filter((i) => i.id && !haveItems.has(i.id));
+  const newNotes = notes.filter((n) => n.id && !haveNotes.has(n.id));
+  db.items.push(...newItems);
+  db.notes.push(...newNotes);
+  return { items: newItems.length, notes: newNotes.length };
 }
