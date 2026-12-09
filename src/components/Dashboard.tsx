@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useApp } from '../context';
 import { followUp, isStale } from '../lib/selectors';
 import { ago, fmtShortDate, fmtWib, shiftAt, todayWib } from '../lib/shift';
@@ -6,6 +6,7 @@ import Avatar from './Avatar';
 import { IconAlert, IconArrowUpRight, IconCheckCircle, IconClock, IconLayers, IconMessage } from './Icons';
 
 const OFF = 7 * 3_600_000;
+const RECENT_LIMIT = 10;
 
 function greeting(now: number): string {
   const h = new Date(now + OFF).getUTCHours();
@@ -59,10 +60,11 @@ export default function Dashboard() {
   const closedMonth = db.items.filter((i) => i.status === 'closed' && i.closed_at.startsWith(month)).length;
   const newToday = db.items.filter((i) => i.created_at.startsWith(today)).length;
 
-  const recent = db.notes
+  const [showAll, setShowAll] = useState(false);
+  const allRecent = db.notes
     .filter((n) => n.kind !== 'import' && n.date_precision === 'exact')
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, 8);
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const recent = showAll ? allRecent : allRecent.slice(0, RECENT_LIMIT);
   const subjectOf = (id: string) => db.items.find((i) => i.id === id);
 
   return (
@@ -112,7 +114,7 @@ export default function Dashboard() {
           {recent.length === 0 ? (
             <div className="panel-empty">No updates yet.</div>
           ) : (
-            <ul className="feed">
+            <ul className={`feed ${showAll ? 'expanded' : ''}`}>
               {recent.map((n) => {
                 const item = subjectOf(n.item_id);
                 if (!item) return null;
@@ -139,6 +141,11 @@ export default function Dashboard() {
                 );
               })}
             </ul>
+          )}
+          {allRecent.length > RECENT_LIMIT && (
+            <button className="feed-more" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? 'Show less' : `Show all ${allRecent.length} updates`}
+            </button>
           )}
         </section>
 
