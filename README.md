@@ -3,9 +3,10 @@
 A simple issue tracker for the T2 (L2 application / production support) team, to replace the hand-edited shift handover text.
 
 1. **New issue:** email subject, ticket no. (picked up automatically from the subject), raised by.
-2. **Open an issue** to add an update to its timeline, edit the subject or ticket, or **close** it (and reopen it if needed).
+2. **Open an issue** to add an update to its timeline, edit the subject or ticket, set it **pending** (waiting on another team, with a reason and an optional "remind me at" date), or **close** it (and reopen it if needed).
+3. **Export HO** copies the handover text in the old format, or downloads it as Excel.
 
-Every timeline entry records who wrote it, which shift (S1/S2/S3) and the time in WIB. Open issues with no update for more than 48h are flagged.
+Every timeline entry records who wrote it, which shift (S1/S2/S3) and the time in WIB. Issues with no update for more than 48h are flagged, and pending issues are flagged again on their remind date.
 
 ## Data: a Google Sheet, with Google sign-in
 

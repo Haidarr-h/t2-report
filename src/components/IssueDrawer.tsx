@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../context';
-import { addNote, closeItem, deleteNote, editItem, editNote, reopenItem } from '../lib/ops';
-import { isStale, notesOf } from '../lib/selectors';
-import { ago, fmtWib } from '../lib/shift';
+import { addNote, closeItem, deleteNote, editItem, editNote, reopenItem, resumeItem, setPending } from '../lib/ops';
+import { followUp, notesOf } from '../lib/selectors';
+import { ago, fmtDate, fmtWib, todayWib } from '../lib/shift';
 import type { Note } from '../lib/types';
 import { IconPencil, IconTrash } from './Icons';
 
@@ -16,6 +16,10 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
   const [subject, setSubject] = useState(item?.subject ?? '');
   const [ticket, setTicket] = useState(item?.ticket_id ?? '');
   const [raisedBy, setRaisedBy] = useState(item?.raised_by ?? '');
+  const [pendingForm, setPendingForm] = useState(false);
+  const [reason, setReason] = useState('');
+  const [remindAt, setRemindAt] = useState('');
+  const [quiet, setQuiet] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -26,7 +30,9 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
   if (!item) return null;
   const notes = notesOf(db, id);
   const closed = item.status === 'closed';
+  const pending = item.status === 'pending';
   const needName = !by.trim();
+  const fu = followUp(item, now);
 
   /** Run a change; `label` marks which button shows the spinner while it saves. */
   const run = async (fn: Parameters<typeof mutate>[0], msg: string, label = 'other') => {
@@ -52,6 +58,28 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
     if (!body.trim() || needName || saving) return;
     await run((d) => addNote(d, id, { author: by.trim(), body }), 'Update saved', 'update');
     setBody('');
+  };
+
+  const openPendingForm = () => {
+    setReason(item.pending_reason);
+    setRemindAt(item.remind_at);
+    setQuiet(item.follow_up === 'none');
+    setPendingForm(true);
+  };
+
+  const savePending = async () => {
+    if (!reason.trim() || needName || saving) return;
+    await run(
+      (d) => {
+        // Save a typed update first so it isn't lost.
+        if (body.trim()) addNote(d, id, { author: by.trim(), body });
+        setPending(d, id, { reason, remind_at: remindAt, quiet }, by.trim());
+      },
+      pending ? 'Pending updated' : 'Set to pending',
+      'pending',
+    );
+    setBody('');
+    setPendingForm(false);
   };
 
   return (
@@ -99,10 +127,13 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                     <span className="pill closed">
                       Closed{item.closed_by && ` by ${item.closed_by}`}, {fmtWib(item.closed_at)}
                     </span>
+                  ) : pending ? (
+                    <span className="pill pending">Pending</span>
                   ) : (
                     <span className="pill open">Open</span>
                   )}
-                  {isStale(item, now) && <span className="badge stale">No update &gt;48h</span>}
+                  {fu === 'remind' && <span className="badge stale">Remind date reached</span>}
+                  {fu === 'stale' && <span className="badge stale">No update &gt;48h</span>}
                   <span className="muted small">
                     {item.raised_by ? `Raised by ${item.raised_by}, ` : 'Created '}
                     {fmtWib(item.created_at)} · last update {ago(item.last_activity_at, now)}
@@ -131,6 +162,61 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
           </div>
         </div>
 
+        {pending && !pendingForm && (
+          <div className="pending-box">
+            <div className="grow">
+              <div className="pending-label">Waiting on</div>
+              <div className="pending-reason">{item.pending_reason}</div>
+              <div className="muted small">
+                {[
+                  item.remind_at && `Remind me at ${fmtDate(item.remind_at)}`,
+                  item.follow_up === 'none' ? 'No follow-up (takedown)' : !item.remind_at && 'Follow up if no update for 48h',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </div>
+            </div>
+            <button className="ghost small" disabled={needName || saving} onClick={openPendingForm}>
+              Change
+            </button>
+          </div>
+        )}
+
+        {pendingForm && (
+          <div className="pending-box editing">
+            <div className="stack grow">
+              <label>
+                Reason
+                <input
+                  autoFocus
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && savePending()}
+                  placeholder="e.g. Wait app owner, waiting fix or deployment, vendor checking"
+                />
+              </label>
+              <label>
+                Remind me at <span className="muted">(optional)</span>
+                <input type="date" min={todayWib(now)} value={remindAt} onChange={(e) => setRemindAt(e.target.value)} />
+              </label>
+              <div className="muted small">On this date the issue shows up in “Needs follow-up” again, e.g. the day of the deployment.</div>
+              <label className="inline check">
+                <input type="checkbox" checked={quiet} onChange={(e) => setQuiet(e.target.checked)} />
+                No follow-up (takedown): don't flag it after 48h without an update
+              </label>
+              <div className="row">
+                <div className="spacer" />
+                <button className="ghost small" onClick={() => setPendingForm(false)}>
+                  Cancel
+                </button>
+                <button className="primary small" disabled={!reason.trim() || needName || saving} onClick={savePending}>
+                  {busy('pending', pending ? 'Save' : 'Set pending', 'Saving…')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {!closed && (
           <>
             <h3>Add update</h3>
@@ -156,6 +242,17 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
             </button>
           ) : (
             <>
+              {pending ? (
+                <button disabled={needName || saving} onClick={() => run((d) => resumeItem(d, id, by.trim()), 'Back to open', 'resume')}>
+                  {busy('resume', 'Back to open', 'Saving…')}
+                </button>
+              ) : (
+                !pendingForm && (
+                  <button disabled={needName || saving} onClick={openPendingForm}>
+                    Set pending
+                  </button>
+                )
+              )}
               <button
                 className="danger"
                 disabled={needName || saving}

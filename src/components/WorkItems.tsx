@@ -1,15 +1,16 @@
 import { useMemo } from 'react';
 import { useApp } from '../context';
-import { isStale, lastUpdate } from '../lib/selectors';
-import { ago, fmtWib } from '../lib/shift';
+import { followUp, isStale, lastUpdate } from '../lib/selectors';
+import { ago, fmtShortDate, fmtWib } from '../lib/shift';
 import type { Item } from '../lib/types';
 import Avatar from './Avatar';
 import { IconChevronRight, IconSearch, IconX } from './Icons';
 
-export type View = 'open' | 'stale' | 'mine' | 'closed' | 'all';
+export type View = 'open' | 'pending' | 'stale' | 'mine' | 'closed' | 'all';
 
 const VIEWS: { id: View; label: string }[] = [
   { id: 'open', label: 'Open' },
+  { id: 'pending', label: 'Pending' },
   { id: 'stale', label: 'Needs follow-up' },
   { id: 'mine', label: 'Raised by me' },
   { id: 'closed', label: 'Closed' },
@@ -21,6 +22,7 @@ export default function WorkItems({ view }: { view: View }) {
 
   const match: Record<View, (i: Item) => boolean> = {
     open: (i) => i.status === 'open',
+    pending: (i) => i.status === 'pending',
     stale: (i) => isStale(i, now),
     mine: (i) => !!me && i.raised_by.toLowerCase() === me.toLowerCase(),
     closed: (i) => i.status === 'closed',
@@ -40,7 +42,7 @@ export default function WorkItems({ view }: { view: View }) {
     <div>
       <div className="eyebrow">Tracker</div>
       <h1 className="hero">Work items</h1>
-      <p className="lede">Every T2 issue raised from email. Open one to add a timeline update or close it.</p>
+      <p className="lede">Every T2 issue raised from email. Open one to add an update, set it pending, or close it.</p>
 
       <div className="table-card">
         <div className="tabs-row">
@@ -83,7 +85,7 @@ export default function WorkItems({ view }: { view: View }) {
               <tbody>
                 {list.map((i) => {
                   const last = lastUpdate(db, i.id);
-                  const stale = isStale(i, now);
+                  const fu = followUp(i, now);
                   return (
                     <tr key={i.id} onClick={() => openIssue(i.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && openIssue(i.id)}>
                       <td className="col-ticket">{i.ticket_id ? <span className="ticket-chip">{i.ticket_id}</span> : <span className="muted">—</span>}</td>
@@ -111,10 +113,18 @@ export default function WorkItems({ view }: { view: View }) {
                       <td>
                         {i.status === 'closed' ? (
                           <span className="status s-closed">Closed</span>
-                        ) : stale ? (
-                          <span className="status s-stale">Needs follow-up</span>
+                        ) : fu ? (
+                          <span className="status s-stale">{fu === 'remind' ? 'Remind date' : 'Needs follow-up'}</span>
+                        ) : i.status === 'pending' ? (
+                          <span className="status s-pending">Pending</span>
                         ) : (
                           <span className="status s-open">Open</span>
+                        )}
+                        {i.status === 'pending' && (
+                          <div className="cell-sub" title={i.pending_reason}>
+                            {i.pending_reason}
+                            {i.remind_at && ` · ${fmtShortDate(i.remind_at)}`}
+                          </div>
                         )}
                       </td>
                       <td className="col-go">

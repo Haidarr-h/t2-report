@@ -1,6 +1,7 @@
 // Every field is a string because every table round-trips through CSV.
 
-export type Status = 'open' | 'closed';
+/** open → pending (waiting on someone outside T2) → open again, or closed (ticket done). */
+export type Status = 'open' | 'pending' | 'closed';
 
 export interface Item {
   id: string;
@@ -13,6 +14,12 @@ export interface Item {
   last_activity_at: string;
   closed_at: string;
   closed_by: string;
+  /** Why it's pending, e.g. "Waiting app owner reply". '' unless status is pending. */
+  pending_reason: string;
+  /** YYYY-MM-DD (WIB): follow up again on this date. Optional, only while pending. */
+  remind_at: string;
+  /** 'none' = pending but never flagged for follow-up (takedown); '' = normal rules. */
+  follow_up: string;
 }
 
 export type NoteKind = 'note' | 'system' | 'import';
@@ -40,7 +47,7 @@ export const TABLES: { [K in keyof DB]: { file: string; tab: string; cols: reado
   items: {
     file: 'items.csv',
     tab: 'issues',
-    cols: ['id', 'ticket_id', 'subject', 'raised_by', 'status', 'created_at', 'updated_at', 'last_activity_at', 'closed_at', 'closed_by'],
+    cols: ['id', 'ticket_id', 'subject', 'raised_by', 'status', 'created_at', 'updated_at', 'last_activity_at', 'closed_at', 'closed_by', 'pending_reason', 'remind_at', 'follow_up'],
   },
   notes: {
     file: 'notes.csv',

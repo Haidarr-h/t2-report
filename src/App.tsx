@@ -8,13 +8,14 @@ import Sidebar, { PAGES, type Page } from './components/Sidebar';
 import Dashboard from './components/Dashboard';
 import WorkItems, { type View } from './components/WorkItems';
 import IssueDrawer from './components/IssueDrawer';
+import ExportDialog from './components/ExportDialog';
 import IssueForm from './components/IssueForm';
 import ImportCsv from './components/ImportCsv';
 import SignIn from './components/SignIn';
-import { IconPlus, IconSearch } from './components/Icons';
+import { IconPlus, IconSearch, IconDownload } from './components/Icons';
 
 const POLL_MS = 20_000;
-const VIEWS: View[] = ['open', 'stale', 'mine', 'closed', 'all'];
+const VIEWS: View[] = ['open', 'pending', 'stale', 'mine', 'closed', 'all'];
 type Route = { page: Page | 'import'; view: View };
 
 /** #dashboard | #work-items | #work-items/<view> | #import */
@@ -44,6 +45,7 @@ export default function App() {
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [pending, setPending] = useState(0);
 
   const signedIn = auth.state === 'signed-in';
@@ -181,6 +183,10 @@ export default function App() {
                 placeholder="Search tickets…"
               />
             </label>
+            <button className="big" onClick={() => setExporting(true)}>
+              <IconDownload size={18} />
+              <span>Export HO</span>
+            </button>
             <button className="primary big" onClick={() => setCreating(true)}>
               <IconPlus size={18} />
               <span>New issue</span>
@@ -201,6 +207,7 @@ export default function App() {
       </div>
 
       {openId && <IssueDrawer key={openId} id={openId} onClose={() => setOpenId(null)} />}
+      {exporting && <ExportDialog onClose={() => setExporting(false)} />}
       {creating && (
         <IssueForm
           onClose={(id) => {

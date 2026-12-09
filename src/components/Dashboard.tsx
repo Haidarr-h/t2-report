@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { useApp } from '../context';
-import { isStale } from '../lib/selectors';
-import { ago, fmtWib, shiftAt, todayWib } from '../lib/shift';
+import { followUp, isStale } from '../lib/selectors';
+import { ago, fmtShortDate, fmtWib, shiftAt, todayWib } from '../lib/shift';
 import Avatar from './Avatar';
-import { IconAlert, IconArrowUpRight, IconCheckCircle, IconLayers, IconMessage } from './Icons';
+import { IconAlert, IconArrowUpRight, IconCheckCircle, IconClock, IconLayers, IconMessage } from './Icons';
 
 const OFF = 7 * 3_600_000;
 
@@ -53,9 +53,9 @@ export default function Dashboard() {
   const shift = shiftAt(now);
 
   const open = db.items.filter((i) => i.status === 'open');
-  const stale = open.filter((i) => isStale(i, now)).sort((a, b) => a.last_activity_at.localeCompare(b.last_activity_at));
-  const updates = db.notes.filter((n) => n.kind === 'note' && n.created_at.startsWith(today));
-  const updatedToday = new Set(updates.map((n) => n.item_id)).size;
+  const pending = db.items.filter((i) => i.status === 'pending');
+  const remindToday = pending.filter((i) => i.remind_at === today).length;
+  const stale = db.items.filter((i) => isStale(i, now)).sort((a, b) => a.last_activity_at.localeCompare(b.last_activity_at));
   const closedMonth = db.items.filter((i) => i.status === 'closed' && i.closed_at.startsWith(month)).length;
   const newToday = db.items.filter((i) => i.created_at.startsWith(today)).length;
 
@@ -73,7 +73,7 @@ export default function Dashboard() {
         {me ? `, ${me}` : ''}
       </h1>
       <p className="lede">
-        Open issues, follow-ups, and today's updates. Current shift: <strong>{shift.code}</strong>.
+        Open and pending issues, follow-ups, and today's updates. Current shift: <strong>{shift.code}</strong>.
       </p>
 
       <div className="stat-grid">
@@ -83,11 +83,18 @@ export default function Dashboard() {
           tone="orange"
           value={stale.length}
           label="Needs follow-up"
-          hint="No update for more than 48h"
+          hint="Remind date reached, or no update >48h"
           flag={stale.length ? 'Action' : undefined}
           href="#work-items/stale"
         />
-        <Stat icon={<IconMessage />} tone="violet" value={updatedToday} label="Updated today" hint={`${updates.length} timeline update(s)`} href="#work-items" />
+        <Stat
+          icon={<IconClock />}
+          tone="violet"
+          value={pending.length}
+          label="Pending"
+          hint={remindToday ? `${remindToday} to remind today` : 'Waiting on another team'}
+          href="#work-items/pending"
+        />
         <Stat icon={<IconCheckCircle />} tone="green" value={closedMonth} label="Closed this month" hint="Resolved and closed" href="#work-items/closed" />
       </div>
 
@@ -142,7 +149,7 @@ export default function Dashboard() {
             </span>
             <div className="grow">
               <div className="panel-title">Needs follow-up</div>
-              <div className="panel-sub">Open issues with no update for more than 48h</div>
+              <div className="panel-sub">Remind date reached, or no update for more than 48h</div>
             </div>
             <a className="link-btn" href="#work-items/stale">
               Open list →
@@ -159,7 +166,9 @@ export default function Dashboard() {
                       <span className="fu-subject">{i.subject}</span>
                       {i.ticket_id && <span className="ticket-chip">{i.ticket_id}</span>}
                     </span>
-                    <span className="fu-age">{ago(i.last_activity_at, now)}</span>
+                    <span className="fu-age">
+                      {followUp(i, now) === 'remind' ? `Remind ${fmtShortDate(i.remind_at)}` : ago(i.last_activity_at, now)}
+                    </span>
                   </button>
                 </li>
               ))}

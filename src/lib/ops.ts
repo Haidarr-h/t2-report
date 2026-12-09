@@ -1,7 +1,7 @@
 // Pure mutations on a DB snapshot. Each is applied inside mutateDB (re-read → apply → write).
 
 import { newId } from './storage';
-import { shiftAt, wibIso } from './shift';
+import { fmtDate, shiftAt, wibIso } from './shift';
 import type { DB, Item, Note, NoteKind } from './types';
 
 export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -41,6 +41,9 @@ export function createItem(db: DB, input: { subject: string; ticket_id: string; 
     last_activity_at: now,
     closed_at: '',
     closed_by: '',
+    pending_reason: '',
+    remind_at: '',
+    follow_up: '',
   });
   addNote(db, id, { author: input.raised_by, kind: 'system', body: 'Issue created' });
   return id;
@@ -61,18 +64,55 @@ export function editItem(db: DB, id: string, patch: Pick<Item, 'subject' | 'tick
   addNote(db, id, { author, kind: 'system', body: changes.join('; ') });
 }
 
+/**
+ * Mark an issue as pending: it waits on someone outside T2 (app owner, infra, vendor, a deployment).
+ * Also used to change the reason or remind date of an issue that is already pending.
+ * `remind_at` (YYYY-MM-DD, optional) is the day it needs a follow-up again.
+ * `quiet` = never flag it after 48h without an update (takedown); a remind date still flags it.
+ */
+export function setPending(db: DB, id: string, p: { reason: string; remind_at: string; quiet?: boolean }, author: string): void {
+  const item = db.items.find((i) => i.id === id);
+  const reason = p.reason.trim();
+  if (!item || item.status === 'closed' || !reason) return;
+  const remind = p.remind_at.trim();
+  const fu = p.quiet ? 'none' : '';
+  if (item.status === 'pending' && item.pending_reason === reason && item.remind_at === remind && item.follow_up === fu) return;
+  const verb = item.status === 'pending' ? 'Pending updated' : 'Set to pending';
+  item.status = 'pending';
+  item.pending_reason = reason;
+  item.remind_at = remind;
+  item.follow_up = fu;
+  const extra = [remind && `remind ${fmtDate(remind)}`, fu && 'no follow-up'].filter(Boolean).join(', ');
+  addNote(db, id, { author, kind: 'system', body: `${verb}: ${reason}${extra ? ` · ${extra}` : ''}` });
+}
+
+/** Pending → open again (the blocker is cleared and T2 is working on it). */
+export function resumeItem(db: DB, id: string, author: string): void {
+  const item = db.items.find((i) => i.id === id);
+  if (!item || item.status !== 'pending') return;
+  item.status = 'open';
+  item.pending_reason = '';
+  item.remind_at = '';
+  item.follow_up = '';
+  addNote(db, id, { author, kind: 'system', body: 'Back to open' });
+}
+
+/** Close the ticket (done). Works from open or pending. */
 export function closeItem(db: DB, id: string, author: string): void {
   const item = db.items.find((i) => i.id === id);
   if (!item || item.status === 'closed') return;
   item.status = 'closed';
   item.closed_at = wibIso();
   item.closed_by = author;
+  item.pending_reason = '';
+  item.remind_at = '';
+  item.follow_up = '';
   addNote(db, id, { author, kind: 'system', body: 'Issue closed' });
 }
 
 export function reopenItem(db: DB, id: string, author: string): void {
   const item = db.items.find((i) => i.id === id);
-  if (!item || item.status === 'open') return;
+  if (!item || item.status !== 'closed') return;
   item.status = 'open';
   item.closed_at = '';
   item.closed_by = '';
@@ -113,10 +153,10 @@ export function deleteNote(db: DB, noteId: string): void {
   item.updated_at = wibIso();
 }
 
-/** An open issue with the same ticket number, to warn before creating a duplicate. */
+/** An open or pending issue with the same ticket number, to warn before creating a duplicate. */
 export function findOpenByTicket(db: DB, ticket: string): Item | undefined {
   const t = ticket.trim();
-  return t ? db.items.find((i) => i.status === 'open' && i.ticket_id === t) : undefined;
+  return t ? db.items.find((i) => i.status !== 'closed' && i.ticket_id === t) : undefined;
 }
 
 /** Add issues and timeline entries whose id isn't in the data yet (one-time CSV import). */

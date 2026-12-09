@@ -41,17 +41,21 @@ Notes are a mix of Bahasa Indonesia and English.
 - Cross-check against the mailbox for new threads and replies, and flag stale items (>48h without follow-up).
 - Auto-archive items in passive states to the T2 incident report, while keeping them trackable.
 
-## Current scope (decided 2026-12-08)
+## Current scope (decided 2026-12-08, updated 2026-12-09)
 
 The user wants the app **as simple as possible**. The layout has a sidebar with exactly two menus (styled like the team's other internal tool):
-- **Dashboard:** stat cards (open, needs follow-up, updated today, closed this month), latest updates, needs-follow-up list.
-- **Work items:** a table of issues, with tabs Open / Needs follow-up / Raised by me / Closed / All.
+- **Dashboard:** stat cards (open, needs follow-up, pending, closed this month), latest updates, needs-follow-up list.
+- **Work items:** a table of issues, with tabs Open / Pending / Needs follow-up / Raised by me / Closed / All.
+- **Export HO** (top bar button): copy the HO text in the old format (Pending section, then HO, latest 1/3/all updates per issue), or download an Excel file (sheets HO, Pending, Closed since a date, Timeline). Logic in `lib/export.ts`; the Excel library (`write-excel-file`) is loaded only on download.
 
-The issue flow:
+The issue flow (statuses `open`, `pending`, `closed`):
 - **New issue:** email subject, ticket no., raised by.
-- **Issue view:** add a timeline update (with author), edit subject or ticket, close or reopen.
+- **Issue view:** add a timeline update (with author), edit subject or ticket.
+- **Pending** = waiting on someone outside T2 (app owner, infra, vendor, a deployment). Setting it needs a free-text reason, an optional "remind me at" date (`pending_reason`, `remind_at` YYYY-MM-DD) and an optional "no follow-up (takedown)" flag (`follow_up = none`). Pending → back to open, or straight to closed.
+- **Closed** = the ticket is done. Only closed issues can be reopened.
+- **Needs follow-up** (`followUp` in `lib/selectors.ts`): pending with a remind date is quiet until that date, then flagged until someone adds an update on/after it. Pending with `follow_up = none` is otherwise never flagged. Everything else (open, or pending without that flag) is flagged after 48h without an update.
 
-The handover generator, import, recurring tasks, announcements and statuses were built and then removed on purpose (see git history). Don't add them back unless asked.
+This came from the lead's "HO Desk" spec (2026-12-09). From it, only Pending (the lead's "parked") and the export were taken. The Next.js/Supabase stack, roles/admin, API tokens, tags, sections, shift notes and info page were not; for Claude Code access, reading the Google Sheet with the person's own Google access was preferred over app tokens. Recurring tasks and announcements stay removed. Don't add them back unless asked.
 
 ## Tech
 

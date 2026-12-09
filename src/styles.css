@@ -428,3 +428,16 @@ button.danger:hover:not(:disabled) { background: var(--danger-soft); }
   .sb-link span:not(.sb-count) { display: none; }
   .filter-row { flex-wrap: wrap; }
 }
+
+/* ---------- Pending ---------- */
+.s-pending { color: var(--violet); background: var(--violet-soft); border-color: var(--violet-soft); }
+.pill.pending { background: var(--violet-soft); color: var(--violet); }
+.pending-box { display: flex; gap: 12px; align-items: flex-start; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--border); border-left: 3px solid var(--violet); border-radius: 0 var(--radius) var(--radius) 0; background: var(--surface-2); }
+.pending-label { font-size: 12px; font-weight: 600; color: var(--violet); text-transform: uppercase; letter-spacing: 0.04em; }
+.pending-reason { font-weight: 600; margin: 2px 0 4px; white-space: pre-wrap; }
+.row.between { justify-content: space-between; margin-top: 0; }
+.export-modal { max-width: 720px; }
+.export-modal h2 { margin: 0; }
+.export-preview { width: 100%; margin-top: 10px; font-size: 12.5px; white-space: pre; }
+label.check { font-weight: 400; gap: 8px; }
+label.check input { width: auto; }

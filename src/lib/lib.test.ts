@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem } from './ops';
+import { addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setPending } from './ops';
+import { hoText, xlsxSheets } from './export';
 import { diffRows } from './store';
-import { isStale, lastUpdate, notesOf } from './selectors';
+import { followUp, isStale, lastUpdate, notesOf } from './selectors';
 import { shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
 import { TABLES } from './types';
@@ -177,5 +178,110 @@ describe('sheet sync', () => {
     expect(importRows(db, items, notes)).toEqual({ items: 1, notes: 1 });
     expect(importRows(db, items, notes)).toEqual({ items: 0, notes: 0 });
     expect(db.items.map((i) => i.id)).toEqual([id, 'other']);
+  });
+});
+
+const at = (iso: string) => vi.setSystemTime(Date.parse(iso));
+
+describe('pending', () => {
+  const make = () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: '[Error] Batch job failed', ticket_id: 'INCM-20261208-00000002', raised_by: 'Haidar' });
+    return { db, id, item: db.items[0] };
+  };
+
+  it('open → pending (reason + remind date) → open, logged on the timeline', () => {
+    const { db, id, item } = make();
+    setPending(db, id, { reason: '  Waiting fix or deployment ', remind_at: '2026-12-10' }, 'Raihan');
+    expect(item).toMatchObject({ status: 'pending', pending_reason: 'Waiting fix or deployment', remind_at: '2026-12-10' });
+    expect(notesOf(db, id).at(-1)).toMatchObject({ kind: 'system', body: 'Set to pending: Waiting fix or deployment · remind 10/12/2026' });
+    expect(findOpenByTicket(db, 'INCM-20261208-00000002')?.id).toBe(id);
+
+    setPending(db, id, { reason: 'Wait app owner', remind_at: '' }, 'Raihan');
+    expect(notesOf(db, id).at(-1)?.body).toBe('Pending updated: Wait app owner');
+    setPending(db, id, { reason: '', remind_at: '' }, 'Raihan'); // a reason is required
+    expect(item.pending_reason).toBe('Wait app owner');
+
+    resumeItem(db, id, 'Raihan');
+    expect(item).toMatchObject({ status: 'open', pending_reason: '', remind_at: '' });
+  });
+
+  it('pending can be closed directly; reopen only from closed', () => {
+    const { db, id, item } = make();
+    setPending(db, id, { reason: 'Vendor checking', remind_at: '2026-12-10' }, 'Raihan');
+    reopenItem(db, id, 'Raihan');
+    expect(item.status).toBe('pending');
+    closeItem(db, id, 'Raihan');
+    expect(item).toMatchObject({ status: 'closed', pending_reason: '', remind_at: '' });
+    setPending(db, id, { reason: 'x', remind_at: '' }, 'Raihan');
+    expect(item.status).toBe('closed');
+  });
+
+  it('remind date: quiet before it, flagged on it until someone updates, then back to the 48h rule', () => {
+    const { db, id, item } = make();
+    setPending(db, id, { reason: 'Deployment next Thursday', remind_at: '2026-12-17' }, 'Raihan');
+    expect(followUp(item, Date.parse('2026-12-16T22:00:00+07:00'))).toBeNull(); // 8 days quiet, before the date
+    at('2026-12-17T00:30:00+07:00');
+    expect(followUp(item)).toBe('remind');
+    addNote(db, id, { author: 'Dimas', body: 'Deployment done, monitoring' });
+    expect(followUp(item)).toBeNull();
+    expect(followUp(item, Date.parse('2026-12-19T01:00:00+07:00'))).toBe('stale');
+  });
+
+  it('"no follow-up" (takedown) is never flagged, except on a remind date', () => {
+    const { db, id, item } = make();
+    setPending(db, id, { reason: 'Takedown', remind_at: '', quiet: true }, 'Raihan');
+    expect(item.follow_up).toBe('none');
+    expect(notesOf(db, id).at(-1)?.body).toBe('Set to pending: Takedown · no follow-up');
+    expect(followUp(item, Date.parse('2027-03-01T10:00:00+07:00'))).toBeNull();
+    setPending(db, id, { reason: 'Takedown', remind_at: '2026-12-20', quiet: true }, 'Raihan');
+    expect(followUp(item, Date.parse('2026-12-20T10:00:00+07:00'))).toBe('remind');
+    resumeItem(db, id, 'Raihan');
+    expect(item.follow_up).toBe('');
+  });
+
+  it('pending without a remind date uses the 48h rule', () => {
+    const { db, id, item } = make();
+    setPending(db, id, { reason: 'Wait app owner', remind_at: '' }, 'Raihan');
+    expect(isStale(item, Date.parse('2026-12-10T09:00:00+07:00'))).toBe(false);
+    expect(followUp(item, Date.parse('2026-12-10T11:00:00+07:00'))).toBe('stale');
+  });
+});
+
+describe('export', () => {
+  it('HO text: pending first, then open, latest N updates as "> " lines', () => {
+    const db = emptyDB();
+    const a = createItem(db, { subject: '[Alert] Disk 90% on host-x', ticket_id: 'INCM-20261208-00000001', raised_by: 'Haidar' });
+    const b = createItem(db, { subject: '[RCA] Login timeout | INCM-20261208-00000003', ticket_id: 'INCM-20261208-00000003', raised_by: 'Haidar' });
+    const c = createItem(db, { subject: 'Old one', ticket_id: '', raised_by: 'Haidar' });
+    at('2026-12-08T16:30:00+07:00');
+    addNote(db, a, { author: 'Raihan', body: 'Sudah FU' });
+    addNote(db, a, { author: 'Raihan', body: 'Cleaned /tmp\nnow 70%' });
+    setPending(db, b, { reason: 'Wait app owner', remind_at: '2026-12-10' }, 'Raihan');
+    closeItem(db, c, 'Raihan');
+
+    expect(hoText(db, Date.now(), 1)).toBe(
+      [
+        'HO Shift 2 ke Shift 3 (08/12/2026) :',
+        '',
+        'Pending :',
+        '',
+        '1. [RCA] Login timeout | INCM-20261208-00000003',
+        '> Pending: Wait app owner (remind 10/12)',
+        '',
+        'HO :',
+        '',
+        '1. [Alert] Disk 90% on host-x | INCM-20261208-00000001',
+        '> 08/12 16:30 Raihan: Cleaned /tmp',
+        '  now 70%',
+        '',
+      ].join('\n'),
+    );
+    expect(hoText(db, Date.now(), 0)).toContain('> 08/12 16:30 Raihan: Sudah FU');
+
+    const sheets = xlsxSheets(db, '2026-12-01');
+    expect(sheets.map((s) => [s.name, s.rows.length])).toEqual([['HO', 1], ['Pending', 1], ['Closed', 1], ['Timeline', 7]]);
+    expect(sheets[1].rows[0]).toContain('Wait app owner');
+    expect(xlsxSheets(db, '2026-12-09')[2].rows).toHaveLength(0);
   });
 });

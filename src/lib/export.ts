@@ -1,0 +1,110 @@
+// Shift handover export: the HO text (old copy-paste format) and the rows for the Excel file.
+// Pure functions so they can be unit-tested; the download itself lives in components/ExportDialog.tsx.
+
+import { notesOf } from './selectors';
+import { fmtDate, fmtShortDate, fmtWib, nextShiftNo, shiftAt, todayWib } from './shift';
+import type { DB, Item, Note } from './types';
+
+const byCreated = (a: Item, b: Item) => a.created_at.localeCompare(b.created_at);
+
+/** Subject, plus the ticket number when the subject doesn't already contain it. */
+export function titleOf(i: Item): string {
+  return i.ticket_id && !i.subject.includes(i.ticket_id) ? `${i.subject} | ${i.ticket_id}` : i.subject;
+}
+
+/** "08/12 16:30 Raihan: body" (no time for imported notes without one). */
+export function noteLine(n: Note): string {
+  const when = n.date_precision === 'unknown' ? '' : fmtWib(n.created_at, n.date_precision);
+  const who = n.kind === 'import' || !n.author ? '' : n.author;
+  const head = [when, who].filter(Boolean).join(' ');
+  return head ? `${head}: ${n.body}` : n.body;
+}
+
+/** Updates written by people (not automatic "Issue created" / status entries). */
+const updatesOf = (db: DB, id: string) => notesOf(db, id).filter((n) => n.kind !== 'system');
+
+function textBlock(db: DB, items: Item[], perItem: number, pending: boolean): string[] {
+  return items.map((i, idx) => {
+    const lines = [`${idx + 1}. ${titleOf(i)}`];
+    if (pending) lines.push(`> Pending: ${i.pending_reason}${i.remind_at ? ` (remind ${fmtShortDate(i.remind_at)})` : ''}`);
+    const updates = updatesOf(db, i.id);
+    for (const n of perItem > 0 ? updates.slice(-perItem) : updates) {
+      // Continuation lines of a multi-line update stay indented under their "> " line.
+      lines.push('> ' + noteLine(n).trim().replace(/\n+/g, '\n  '));
+    }
+    return lines.join('\n');
+  });
+}
+
+/**
+ * The handover message in the team's old text format.
+ * `perItem` = how many of the latest updates to show per issue (0 = all).
+ */
+export function hoText(db: DB, now = Date.now(), perItem = 3): string {
+  const s = shiftAt(now);
+  const pending = db.items.filter((i) => i.status === 'pending').sort(byCreated);
+  const open = db.items.filter((i) => i.status === 'open').sort(byCreated);
+  const out = [`HO Shift ${s.no} ke Shift ${nextShiftNo(s.no)} (${fmtDate(s.date)}) :`, ''];
+  out.push('Pending :', '');
+  out.push(...(pending.length ? textBlock(db, pending, perItem, true).flatMap((b) => [b, '']) : ['-', '']));
+  out.push('HO :', '');
+  out.push(...(open.length ? textBlock(db, open, perItem, false).flatMap((b) => [b, '']) : ['-', '']));
+  return out.join('\n').trimEnd() + '\n';
+}
+
+// ---------- Excel ----------
+
+export interface XlsxSheet {
+  name: string;
+  /** Column widths in characters, one per column. */
+  widths: number[];
+  header: string[];
+  rows: string[][];
+}
+
+const day = (iso: string) => (iso ? fmtWib(iso) : '');
+
+/**
+ * Sheets for the Excel export: HO (open), Pending, Closed (closed on or after `closedSince`, YYYY-MM-DD)
+ * and Timeline (every entry of the exported issues). Each issue's updates are also joined into one cell.
+ */
+export function xlsxSheets(db: DB, closedSince: string): XlsxSheet[] {
+  const open = db.items.filter((i) => i.status === 'open').sort(byCreated);
+  const pending = db.items.filter((i) => i.status === 'pending').sort(byCreated);
+  const closed = db.items
+    .filter((i) => i.status === 'closed' && (!closedSince || todayWib(Date.parse(i.closed_at || i.updated_at)) >= closedSince))
+    .sort(byCreated);
+
+  const log = (i: Item) => updatesOf(db, i.id).map(noteLine).join('\n');
+  const base = ['No', 'Ticket', 'Subject', 'Raised by', 'Created', 'Last update'];
+  const baseRow = (i: Item, idx: number) => [String(idx + 1), i.ticket_id, i.subject, i.raised_by, day(i.created_at), day(i.last_activity_at)];
+  const baseW = [5, 26, 60, 18, 13, 13];
+
+  const exported = [...open, ...pending, ...closed];
+  const statusOf = (i: Item) => (i.status === 'open' ? 'Open' : i.status === 'pending' ? 'Pending' : 'Closed');
+  const timeline = exported
+    .flatMap((i) => notesOf(db, i.id).map((n) => ({ i, n })))
+    .sort((a, b) => a.n.created_at.localeCompare(b.n.created_at));
+
+  return [
+    { name: 'HO', widths: [...baseW, 80], header: [...base, 'Updates'], rows: open.map((i, k) => [...baseRow(i, k), log(i)]) },
+    {
+      name: 'Pending',
+      widths: [...baseW, 36, 13, 80],
+      header: [...base, 'Pending reason', 'Remind at', 'Updates'],
+      rows: pending.map((i, k) => [...baseRow(i, k), i.pending_reason, fmtDate(i.remind_at), log(i)]),
+    },
+    {
+      name: 'Closed',
+      widths: [...baseW, 13, 18, 80],
+      header: [...base, 'Closed at', 'Closed by', 'Updates'],
+      rows: closed.map((i, k) => [...baseRow(i, k), day(i.closed_at), i.closed_by, log(i)]),
+    },
+    {
+      name: 'Timeline',
+      widths: [13, 6, 18, 26, 50, 10, 80],
+      header: ['Time', 'Shift', 'Author', 'Ticket', 'Subject', 'Status', 'Update'],
+      rows: timeline.map(({ i, n }) => [fmtWib(n.created_at, n.date_precision), n.shift, n.author, i.ticket_id, i.subject, statusOf(i), n.body]),
+    },
+  ];
+}
