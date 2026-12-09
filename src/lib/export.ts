@@ -12,10 +12,10 @@ export function titleOf(i: Item): string {
   return i.ticket_id && !i.subject.includes(i.ticket_id) ? `${i.subject} | ${i.ticket_id}` : i.subject;
 }
 
-/** "08/12 16:30 Raihan: body" (no time for imported notes without one). */
-export function noteLine(n: Note): string {
+/** "08/12 16:30 Raihan: body" (no time for imported notes without one). `withAuthor` false gives "08/12 16:30: body". */
+export function noteLine(n: Note, withAuthor = true): string {
   const when = n.date_precision === 'unknown' ? '' : fmtWib(n.created_at, n.date_precision);
-  const who = n.kind === 'import' || !n.author ? '' : n.author;
+  const who = !withAuthor || n.kind === 'import' || !n.author ? '' : n.author;
   const head = [when, who].filter(Boolean).join(' ');
   return head ? `${head}: ${n.body}` : n.body;
 }
@@ -30,7 +30,7 @@ function textBlock(db: DB, items: Item[], perItem: number, pending: boolean): st
     const updates = updatesOf(db, i.id);
     for (const n of perItem > 0 ? updates.slice(-perItem) : updates) {
       // Continuation lines of a multi-line update stay indented under their "> " line.
-      lines.push('> ' + noteLine(n).trim().replace(/\n+/g, '\n  '));
+      lines.push('> ' + noteLine(n, false).trim().replace(/\n+/g, '\n  '));
     }
     return lines.join('\n');
   });
@@ -77,7 +77,7 @@ export function xlsxSheets(db: DB, closedSince: string): XlsxSheet[] {
     .filter((i) => i.status === 'closed' && (!closedSince || todayWib(Date.parse(i.closed_at || i.updated_at)) >= closedSince))
     .sort(byCreated);
 
-  const log = (i: Item) => updatesOf(db, i.id).map(noteLine).join('\n');
+  const log = (i: Item) => updatesOf(db, i.id).map((n) => noteLine(n)).join('\n');
   const base = ['No', 'Ticket', 'Subject', 'Raised by', 'Created', 'Last update'];
   const baseRow = (i: Item, idx: number) => [String(idx + 1), i.ticket_id, i.subject, i.raised_by, day(i.created_at), day(i.last_activity_at)];
   const baseW = [5, 26, 60, 18, 13, 13];

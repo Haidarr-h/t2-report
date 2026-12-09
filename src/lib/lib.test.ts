@@ -272,12 +272,12 @@ describe('export', () => {
         'HO :',
         '',
         '1. [Alert] Disk 90% on host-x | INCM-20261208-00000001',
-        '> 08/12 16:30 Raihan: Cleaned /tmp',
+        '> 08/12 16:30: Cleaned /tmp',
         '  now 70%',
         '',
       ].join('\n'),
     );
-    expect(hoText(db, Date.now(), 0)).toContain('> 08/12 16:30 Raihan: Sudah FU');
+    expect(hoText(db, Date.now(), 0)).toContain('> 08/12 16:30: Sudah FU');
 
     const sheets = xlsxSheets(db, '2026-12-01');
     expect(sheets.map((s) => [s.name, s.rows.length])).toEqual([['HO', 1], ['Pending', 1], ['Closed', 1], ['Timeline', 7]]);
