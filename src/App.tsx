@@ -12,7 +12,7 @@ import ExportDialog from './components/ExportDialog';
 import IssueForm from './components/IssueForm';
 import ImportCsv from './components/ImportCsv';
 import SignIn from './components/SignIn';
-import { IconPlus, IconSearch, IconDownload } from './components/Icons';
+import { IconPlus, IconSearch, IconDownload, IconRefresh } from './components/Icons';
 
 const POLL_MS = 20_000;
 const VIEWS: View[] = ['open', 'pending', 'stale', 'mine', 'closed', 'all'];
@@ -47,6 +47,7 @@ export default function App() {
   const [creating, setCreating] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [pending, setPending] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   const signedIn = auth.state === 'signed-in';
   const user = signedIn ? auth.user : null;
@@ -78,6 +79,12 @@ export default function App() {
 
   useEffect(() => {
     reload();
+  }, [reload]);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    await reload();
+    setRefreshing(false);
   }, [reload]);
 
   useEffect(() => {
@@ -183,6 +190,17 @@ export default function App() {
                 placeholder="Search tickets…"
               />
             </label>
+            {route.page !== 'import' && (
+              <button
+                className={`big refresh-btn ${refreshing ? 'spinning' : ''}`}
+                onClick={refresh}
+                disabled={refreshing}
+                title="Refresh data from the Google Sheet"
+                aria-label="Refresh"
+              >
+                <IconRefresh size={18} />
+              </button>
+            )}
             <button className="big" onClick={() => setExporting(true)}>
               <IconDownload size={18} />
               <span>Export HO</span>
