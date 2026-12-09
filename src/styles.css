@@ -447,3 +447,5 @@ label.check input { width: auto; }
 .feed.expanded { max-height: 640px; overflow-y: auto; }
 .feed-more { display: block; width: calc(100% - 32px); margin: 12px 16px 16px; padding: 9px 12px; background: var(--surface-2); border: 1px solid var(--border); box-shadow: none; border-radius: 10px; color: var(--text-2); font-weight: 600; font-size: 13.5px; }
 .feed-more:hover { background: var(--accent-soft); }
+
+.notes-box { width: 100%; white-space: pre-wrap; line-height: 1.5; }

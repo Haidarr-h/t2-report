@@ -2,7 +2,7 @@
 
 import { newId } from './storage';
 import { fmtDate, shiftAt, wibIso } from './shift';
-import type { DB, Item, Note, NoteKind } from './types';
+import { EXTRA_ID, type DB, type Item, type Note, type NoteKind } from './types';
 
 export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
@@ -168,4 +168,15 @@ export function importRows(db: DB, items: Item[], notes: Note[]): { items: numbe
   db.items.push(...newItems);
   db.notes.push(...newNotes);
   return { items: newItems.length, notes: newNotes.length };
+}
+
+/** Save the shared free-text "Notes" page (appended to the HO text). */
+export function setExtra(db: DB, body: string, author: string): void {
+  const text = body.replace(/\s+$/, '');
+  let row = db.extras.find((e) => e.id === EXTRA_ID);
+  if (!row) db.extras.push((row = { id: EXTRA_ID, body: '', updated_at: '', updated_by: '' }));
+  if (row.body === text) return;
+  row.body = text;
+  row.updated_at = wibIso();
+  row.updated_by = author;
 }

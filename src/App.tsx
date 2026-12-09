@@ -11,6 +11,7 @@ import IssueDrawer from './components/IssueDrawer';
 import ExportDialog from './components/ExportDialog';
 import IssueForm from './components/IssueForm';
 import ImportCsv from './components/ImportCsv';
+import Notes from './components/Notes';
 import SignIn from './components/SignIn';
 import { IconPlus, IconSearch, IconDownload, IconRefresh } from './components/Icons';
 
@@ -18,10 +19,10 @@ const POLL_MS = 20_000;
 const VIEWS: View[] = ['open', 'pending', 'stale', 'mine', 'closed', 'all'];
 type Route = { page: Page | 'import'; view: View };
 
-/** #dashboard | #work-items | #work-items/<view> | #import */
+/** #dashboard | #work-items | #work-items/<view> | #notes | #import */
 function readRoute(): Route {
   const [p, v] = location.hash.slice(1).split('/');
-  const page = p === 'work-items' ? 'work-items' : p === 'import' ? 'import' : 'dashboard';
+  const page = p === 'work-items' ? 'work-items' : p === 'notes' ? 'notes' : p === 'import' ? 'import' : 'dashboard';
   const view = (VIEWS as string[]).includes(v) ? (v as View) : 'open';
   return { page, view };
 }
@@ -219,6 +220,7 @@ export default function App() {
           <main className="content">
             {route.page === 'dashboard' && <Dashboard />}
             {route.page === 'work-items' && <WorkItems view={route.view} />}
+            {route.page === 'notes' && <Notes />}
             {route.page === 'import' && <ImportCsv />}
           </main>
         </div>

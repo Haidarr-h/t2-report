@@ -3,7 +3,7 @@
 
 import { notesOf } from './selectors';
 import { fmtDate, fmtShortDate, fmtWib, nextShiftNo, shiftAt, todayWib } from './shift';
-import type { DB, Item, Note } from './types';
+import { EXTRA_ID, type DB, type Item, type Note } from './types';
 
 const byCreated = (a: Item, b: Item) => a.created_at.localeCompare(b.created_at);
 
@@ -49,6 +49,8 @@ export function hoText(db: DB, now = Date.now(), perItem = 3): string {
   out.push(...(pending.length ? textBlock(db, pending, perItem, true).flatMap((b) => [b, '']) : ['-', '']));
   out.push('HO :', '');
   out.push(...(open.length ? textBlock(db, open, perItem, false).flatMap((b) => [b, '']) : ['-', '']));
+  const extra = db.extras.find((e) => e.id === EXTRA_ID)?.body.trim();
+  if (extra) out.push(extra);
   return out.join('\n').trimEnd() + '\n';
 }
 

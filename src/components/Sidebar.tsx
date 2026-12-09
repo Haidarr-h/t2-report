@@ -2,13 +2,14 @@ import type { ReactNode } from 'react';
 import { useApp } from '../context';
 import type { ThemePref } from '../lib/theme';
 import Avatar from './Avatar';
-import { IconDashboard, IconList, IconLogOut, IconMonitor, IconMoon, IconSun } from './Icons';
+import { IconDashboard, IconList, IconLogOut, IconMonitor, IconMoon, IconNote, IconSun } from './Icons';
 
-export type Page = 'dashboard' | 'work-items';
+export type Page = 'dashboard' | 'work-items' | 'notes';
 
 export const PAGES: { id: Page; label: string; icon: ReactNode }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <IconDashboard /> },
   { id: 'work-items', label: 'Work items', icon: <IconList /> },
+  { id: 'notes', label: 'Notes', icon: <IconNote /> },
 ];
 
 interface Props {

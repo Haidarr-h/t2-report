@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setPending } from './ops';
+import { addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { diffRows } from './store';
 import { followUp, isStale, lastUpdate, notesOf } from './selectors';
@@ -283,5 +283,22 @@ describe('export', () => {
     expect(sheets.map((s) => [s.name, s.rows.length])).toEqual([['HO', 1], ['Pending', 1], ['Closed', 1], ['Timeline', 7]]);
     expect(sheets[1].rows[0]).toContain('Wait app owner');
     expect(xlsxSheets(db, '2026-12-09')[2].rows).toHaveLength(0);
+  });
+});
+
+describe('extra notes', () => {
+  it('saved text is appended to the HO text; saving the same text again changes nothing', () => {
+    const db = emptyDB();
+    createItem(db, { subject: 'Disk 90% on host-x', ticket_id: 'INCM-20261208-00000001', raised_by: 'Haidar' });
+    expect(hoText(db)).not.toContain('CRQ');
+    setExtra(db, 'CRQ :\nCRQ000000000001 => done  \n\n', 'Raihan');
+    expect(db.extras).toHaveLength(1);
+    expect(db.extras[0]).toMatchObject({ body: 'CRQ :\nCRQ000000000001 => done', updated_by: 'Raihan' });
+    expect(hoText(db).trimEnd().endsWith('CRQ :\nCRQ000000000001 => done')).toBe(true);
+    const at = db.extras[0].updated_at;
+    setExtra(db, 'CRQ :\nCRQ000000000001 => done', 'Someone else');
+    expect(db.extras[0]).toMatchObject({ updated_at: at, updated_by: 'Raihan' });
+    setExtra(db, '', 'Raihan');
+    expect(hoText(db)).not.toContain('CRQ');
   });
 });

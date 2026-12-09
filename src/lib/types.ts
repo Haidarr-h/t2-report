@@ -37,9 +37,20 @@ export interface Note {
   edited_by: string;
 }
 
+/** Free-text page "Notes": one shared row (id = EXTRA_ID) that is appended to the HO text. */
+export interface Extra {
+  id: string;
+  body: string;
+  updated_at: string;
+  updated_by: string;
+}
+
+export const EXTRA_ID = 'ho-extra';
+
 export interface DB {
   items: Item[];
   notes: Note[];
+  extras: Extra[];
 }
 
 /** `file` = CSV file name (local mode / import), `tab` = Google Sheet tab name. */
@@ -53,5 +64,10 @@ export const TABLES: { [K in keyof DB]: { file: string; tab: string; cols: reado
     file: 'notes.csv',
     tab: 'timeline',
     cols: ['id', 'item_id', 'created_at', 'date_precision', 'shift', 'author', 'kind', 'body', 'edited_at', 'edited_by'],
+  },
+  extras: {
+    file: 'extras.csv',
+    tab: 'extra_notes',
+    cols: ['id', 'body', 'updated_at', 'updated_by'],
   },
 };

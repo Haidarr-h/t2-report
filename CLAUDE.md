@@ -43,9 +43,10 @@ Notes are a mix of Bahasa Indonesia and English.
 
 ## Current scope (decided 2026-12-08, updated 2026-12-09)
 
-The user wants the app **as simple as possible**. The layout has a sidebar with exactly two menus (styled like the team's other internal tool):
+The user wants the app **as simple as possible**. The layout has a sidebar with three menus (styled like the team's other internal tool):
 - **Dashboard:** stat cards (open, needs follow-up, pending, closed this month), latest updates, needs-follow-up list.
 - **Work items:** a table of issues, with tabs Open / Pending / Needs follow-up / Raised by me / Closed / All.
+- **Notes:** one shared free-text page for handover items that are not issues (CRQ, support deployment, reminders). Stored in the `extra_notes` tab (one row, id `ho-extra`, saved with `setExtra`) and appended to the end of the HO text.
 - **Export HO** (top bar button): copy the HO text in the old format (Pending section, then HO, latest 1/3/all updates per issue), or download an Excel file (sheets HO, Pending, Closed since a date, Timeline). Logic in `lib/export.ts`; the Excel library (`write-excel-file`) is loaded only on download.
 
 The issue flow (statuses `open`, `pending`, `closed`):
@@ -60,7 +61,7 @@ This came from the lead's "HO Desk" spec (2026-12-09). From it, only Pending (th
 ## Tech
 
 - React (Vite + TypeScript), standard layout at the repo root (`src/`). There is no backend, by the user's choice: keep it simple first.
-- Storage is the **"T2 Report" Google Sheet**, with tabs `issues` and `timeline`; the columns come from `TABLES` in `lib/types.ts`. It is read and written from the browser with each user's own Google OAuth token (`lib/google.ts`, Google Identity Services token flow, scope `spreadsheets`). The OAuth app is "Internal" to the company Workspace. `lib/store.ts`'s `sheetsStore` re-reads, applies the change, then writes only the changed rows (`diffRows`): updates in place, deletes bottom-up, appends with `valueInputOption=RAW`. Never put a service-account key or API secret in `VITE_*` vars, because they end up in the browser bundle. Config: `VITE_GOOGLE_CLIENT_ID`, `VITE_SHEET_ID` (`.env`, gitignored; Netlify env vars). Without them the app falls back to `localStore` (browser only). `data/` is gitignored and no longer used.
+- Storage is the **"T2 Report" Google Sheet**, with tabs `issues`, `timeline` and `extra_notes`; the columns come from `TABLES` in `lib/types.ts`. It is read and written from the browser with each user's own Google OAuth token (`lib/google.ts`, Google Identity Services token flow, scope `spreadsheets`). The OAuth app is "Internal" to the company Workspace. `lib/store.ts`'s `sheetsStore` re-reads, applies the change, then writes only the changed rows (`diffRows`): updates in place, deletes bottom-up, appends with `valueInputOption=RAW`. Never put a service-account key or API secret in `VITE_*` vars, because they end up in the browser bundle. Config: `VITE_GOOGLE_CLIENT_ID`, `VITE_SHEET_ID` (`.env`, gitignored; Netlify env vars). Without them the app falls back to `localStore` (browser only). `data/` is gitignored and no longer used.
 - All CSV values are strings. Table columns are defined in `lib/types.ts` (`TABLES`). Adding a column is backward compatible because missing columns parse as `''`.
 - Times are WIB `+07:00` ISO strings, from `lib/shift.ts` (`wibIso`, `shiftAt`). Don't use `new Date().toISOString()` for stored values.
 - The UI text is a mix of Bahasa Indonesia and English, like the team's own messages. 

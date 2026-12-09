@@ -93,7 +93,7 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
     return res.json() as Promise<T>;
   }
 
-  /** Make sure both tabs exist (with headers) and remember their numeric sheet ids. */
+  /** Make sure all tabs exist (with headers) and remember their numeric sheet ids. */
   async function ensureTabs() {
     if (sheetIds) return;
     const meta = await call<{ sheets: { properties: { sheetId: number; title: string } }[] }>(
@@ -121,7 +121,7 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
     const q = tables.map((t) => `ranges=${encodeURIComponent(TABLES[t].tab)}`).join('&');
     const res = await call<{ valueRanges: { values?: string[][] }[] }>(`/values:batchGet?${q}&majorDimension=ROWS`);
 
-    const db = { items: [], notes: [] } as unknown as DB;
+    const db = { items: [], notes: [], extras: [] } as unknown as DB;
     const header = {} as Loaded['header'];
     const rowOf = {} as Loaded['rowOf'];
     tables.forEach((t, i) => {
