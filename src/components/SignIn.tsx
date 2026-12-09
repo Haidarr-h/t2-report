@@ -17,7 +17,7 @@ export default function SignIn({ onSignedIn, error, expired, onSwitchAccount }: 
     <div className="signin">
       <div className="card signin-card">
         <span className="logo big-logo">T2</span>
-        <h1>T2 Report</h1>
+        <h1>T2 Trail</h1>
         <p className="muted">
           {expired ? 'Your session expired. Sign in again to continue — nothing was lost.' : 'Sign in with your company Google account to open the T2 issue tracker.'}
         </p>

@@ -26,7 +26,7 @@ export default function Sidebar({ page, theme, onTheme }: Props) {
       <div className="sb-brand">
         <span className="logo">T2</span>
         <div>
-          <div className="sb-title">T2 Report</div>
+          <div className="sb-title">T2 Trail</div>
           <div className="sb-sub">L2 Application Support</div>
         </div>
       </div>
