@@ -3,7 +3,7 @@ import { useApp } from '../context';
 import { followUp, isStale, needsAck } from '../lib/selectors';
 import { ackWindowStart, ago, fmtShortDate, fmtWib, shiftAt, todayWib, wibIso } from '../lib/shift';
 import Avatar from './Avatar';
-import { IconAlert, IconArrowUpRight, IconCheckCircle, IconClock, IconLayers, IconMessage } from './Icons';
+import { IconAlert, IconArrowUpRight, IconCheckCircle, IconClock, IconLayers, IconMessage, IconNote } from './Icons';
 
 const OFF = 7 * 3_600_000;
 const RECENT_LIMIT = 10;
@@ -90,6 +90,15 @@ export default function Dashboard() {
           hint="Remind date reached, or no update >48h"
           flag={stale.length ? 'Action' : undefined}
           href="#work-items/stale"
+        />
+        <Stat
+          icon={<IconNote />}
+          tone="blue"
+          value={toAck.length}
+          label="Needs ack"
+          hint={`Recheck open issues since ${ackSince}`}
+          flag={toAck.length ? 'Action' : undefined}
+          href="#work-items/ack"
         />
         <Stat
           icon={<IconClock />}

@@ -250,7 +250,7 @@ button.danger:hover:not(:disabled) { background: var(--danger-soft); }
 .lede { font-size: 17px; color: var(--muted); margin: 8px 0 26px; }
 
 /* ---------- Dashboard ---------- */
-.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 22px; }
+.stat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-bottom: 22px; }
 .stat-card {
   display: block; color: inherit;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);

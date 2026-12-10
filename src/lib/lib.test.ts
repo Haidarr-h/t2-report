@@ -315,7 +315,7 @@ describe('ack', () => {
     expect(ackWindowStart(ms('2026-12-10T13:59:00+07:00'))).toBe(ms('2026-12-10T06:00:00+07:00'));
   });
 
-  it('needs ack until acked in the current window, then again when the next window opens; closed never', () => {
+  it('needs ack until acked in the current window, then again when the next window opens; pending and closed never', () => {
     const db = emptyDB();
     const id = createItem(db, { subject: 'Disk 90%', ticket_id: '', raised_by: 'Haidar' });
     const item = db.items[0];
@@ -328,6 +328,8 @@ describe('ack', () => {
     expect(needsAck(item, ms('2026-12-09T14:25:00+07:00'))).toBe(false);
     expect(needsAck(item, ms('2026-12-09T21:00:00+07:00'))).toBe(false); // still covers the rest of this window
     expect(needsAck(item, ms('2026-12-09T22:00:00+07:00'))).toBe(true); // next window opened
+    setPending(db, id, { reason: 'Wait app owner', remind_at: '' }, 'Raihan');
+    expect(needsAck(item, ms('2026-12-09T22:00:00+07:00'))).toBe(false);
     closeItem(db, id, 'Raihan');
     expect(needsAck(item, ms('2026-12-09T22:00:00+07:00'))).toBe(false);
   });

@@ -23,9 +23,9 @@ export function followUp(i: Item, now = Date.now()): FollowUp | null {
 /** Needs a follow-up (remind date reached, or no update for more than 48h). */
 export const isStale = (i: Item, now = Date.now()) => followUp(i, now) !== null;
 
-/** Open or pending issue whose mailbox hasn't been rechecked (Ack) since the current ack window opened. */
+/** Open issue whose mailbox hasn't been rechecked (Ack) since the current ack window opened. Pending and closed never need one. */
 export const needsAck = (i: Item, now = Date.now()) =>
-  i.status !== 'closed' && (!i.acked_at || Date.parse(i.acked_at) < ackWindowStart(now));
+  i.status === 'open' && (!i.acked_at || Date.parse(i.acked_at) < ackWindowStart(now));
 
 /** Timeline, oldest first (insertion order breaks ties). */
 export function notesOf(db: DB, itemId: string): Note[] {

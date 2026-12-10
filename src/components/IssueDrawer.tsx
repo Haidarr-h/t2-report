@@ -164,7 +164,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
           </div>
         </div>
 
-        {!closed && (
+        {item.status === 'open' && (
           <div className={`ack-box ${ack ? 'due' : ''}`}>
             <div className="grow">
               <div className="pending-label">Mailbox check</div>

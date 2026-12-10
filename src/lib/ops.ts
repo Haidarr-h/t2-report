@@ -175,7 +175,7 @@ export function importRows(db: DB, items: Item[], notes: Note[]): { items: numbe
 /** "I rechecked the mailbox for this issue." Doesn't touch the timeline or the 48h follow-up clock. */
 export function ackItem(db: DB, id: string, author: string): void {
   const item = db.items.find((i) => i.id === id);
-  if (!item || item.status === 'closed') return;
+  if (!item || item.status !== 'open') return;
   item.acked_at = wibIso();
   item.acked_by = author;
 }
