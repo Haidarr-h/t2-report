@@ -3,6 +3,7 @@ import { useApp } from '../context';
 import { followUp, isStale, lastUpdate, needsAck } from '../lib/selectors';
 import { ago, fmtShortDate, fmtWib } from '../lib/shift';
 import type { Item } from '../lib/types';
+import AckAllButton from './AckAll';
 import Avatar from './Avatar';
 import { IconChevronRight, IconSearch, IconX } from './Icons';
 
@@ -67,6 +68,12 @@ export default function WorkItems({ view }: { view: View }) {
             )}
           </label>
           <span className="muted small">{list.length} item(s)</span>
+          {view === 'ack' && (
+            <>
+              <div className="spacer" />
+              <AckAllButton />
+            </>
+          )}
         </div>
 
         {list.length === 0 ? (

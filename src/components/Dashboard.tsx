@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useApp } from '../context';
 import { followUp, isStale, needsAck } from '../lib/selectors';
 import { ackWindowStart, ago, fmtShortDate, fmtWib, shiftAt, todayWib, wibIso } from '../lib/shift';
+import AckAllButton from './AckAll';
 import Avatar from './Avatar';
 import { IconAlert, IconArrowUpRight, IconCheckCircle, IconClock, IconLayers, IconMessage, IconNote } from './Icons';
 
@@ -205,6 +206,7 @@ export default function Dashboard() {
               <div className="panel-title">Needs ack</div>
               <div className="panel-sub">Recheck the emails since {ackSince}, then press Ack</div>
             </div>
+            <AckAllButton />
             <a className="link-btn" href="#work-items/ack">
               Open list →
             </a>

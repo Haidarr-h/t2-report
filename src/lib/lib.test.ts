@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { ackItem, addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { ackAll, ackItem, addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { diffRows } from './store';
 import { followUp, isStale, lastUpdate, needsAck, notesOf } from './selectors';
@@ -332,5 +332,23 @@ describe('ack', () => {
     expect(needsAck(item, ms('2026-12-09T22:00:00+07:00'))).toBe(false);
     closeItem(db, id, 'Raihan');
     expect(needsAck(item, ms('2026-12-09T22:00:00+07:00'))).toBe(false);
+  });
+
+  it('ack all: acks every open issue that needs it, skips pending, closed and already acked', () => {
+    const db = emptyDB();
+    const a = createItem(db, { subject: 'A', ticket_id: '', raised_by: 'Haidar' });
+    const b = createItem(db, { subject: 'B', ticket_id: '', raised_by: 'Haidar' });
+    const c = createItem(db, { subject: 'C', ticket_id: '', raised_by: 'Haidar' });
+    const d = createItem(db, { subject: 'D', ticket_id: '', raised_by: 'Haidar' });
+    vi.setSystemTime(ms('2026-12-09T14:20:00+07:00'));
+    ackItem(db, a, 'Raihan');
+    setPending(db, b, { reason: 'Wait', remind_at: '' }, 'Raihan');
+    closeItem(db, c, 'Raihan');
+    expect(ackAll(db, 'Naufal')).toBe(1); // only D
+    const by = (id: string) => db.items.find((i) => i.id === id)!;
+    expect(by(d)).toMatchObject({ acked_by: 'Naufal', acked_at: '2026-12-09T14:20:00+07:00' });
+    expect(by(a).acked_by).toBe('Raihan');
+    expect(by(b).acked_at).toBe('');
+    expect(ackAll(db, 'Naufal')).toBe(0);
   });
 });

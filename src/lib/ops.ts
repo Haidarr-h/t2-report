@@ -1,5 +1,6 @@
 // Pure mutations on a DB snapshot. Each is applied inside mutateDB (re-read → apply → write).
 
+import { needsAck } from './selectors';
 import { newId } from './storage';
 import { fmtDate, shiftAt, wibIso } from './shift';
 import { EXTRA_ID, type DB, type Item, type Note, type NoteKind } from './types';
@@ -178,6 +179,20 @@ export function ackItem(db: DB, id: string, author: string): void {
   if (!item || item.status !== 'open') return;
   item.acked_at = wibIso();
   item.acked_by = author;
+}
+
+/** Ack every open issue that still needs one in the current window. Returns how many were acked. */
+export function ackAll(db: DB, author: string): number {
+  const now = Date.now();
+  const at = wibIso(now);
+  let n = 0;
+  for (const i of db.items) {
+    if (!needsAck(i, now)) continue;
+    i.acked_at = at;
+    i.acked_by = author;
+    n++;
+  }
+  return n;
 }
 
 /** Save the shared free-text "Notes" page (appended to the HO text). */

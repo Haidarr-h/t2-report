@@ -1,0 +1,29 @@
+import { useApp } from '../context';
+import { ackAll } from '../lib/ops';
+import { needsAck } from '../lib/selectors';
+
+/** Ack every open issue still needing one, in a single save. Asks first: only press it after rechecking all the emails. */
+export default function AckAllButton() {
+  const { db, now, me, mutate, saving, toast } = useApp();
+  const count = db.items.filter((i) => needsAck(i, now)).length;
+  if (!count) return null;
+
+  const run = async () => {
+    if (!window.confirm(`Ack all ${count} open issue(s)?\n\nOnly do this after you have rechecked the emails of every one of them.`)) return;
+    try {
+      let n = 0;
+      await mutate((d) => {
+        n = ackAll(d, me);
+      });
+      toast(`${n} issue(s) acked`);
+    } catch {
+      /* the error banner already shows it */
+    }
+  };
+
+  return (
+    <button className="primary small" onClick={run} disabled={saving}>
+      Ack all ({count})
+    </button>
+  );
+}
