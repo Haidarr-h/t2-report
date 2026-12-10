@@ -21,6 +21,8 @@ export interface Ctx {
   setQ: (q: string) => void;
   openIssue: (id: string) => void;
   newIssue: () => void;
+  /** The Notes page reports unsaved text here. */
+  setNotesDirty: (dirty: boolean) => void;
 }
 
 export const AppCtx = createContext<Ctx | null>(null);

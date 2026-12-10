@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../context';
 import { createItem, findOpenByTicket } from '../lib/ops';
+import Modal from './Modal';
 
 const TICKET = /INCM-\d{8}-\d{8}/;
 
@@ -12,6 +13,8 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
 
   const dup = findOpenByTicket(db, ticket);
   const valid = subject.trim() && raisedBy.trim();
+
+  const dirty = subject.trim() !== '' || ticket.trim() !== '' || raisedBy !== me;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,8 +28,9 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
   };
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="card modal" onSubmit={submit}>
+    <Modal label="New issue" dirty={dirty} onClose={() => onClose()}>
+      {(close) => (
+      <form onSubmit={submit}>
         <h2>New issue</h2>
         <p className="muted small">Paste the email subject — the INCM ticket number is picked up automatically.</p>
         <div className="stack">
@@ -59,7 +63,7 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
           </p>
         )}
         <div className="row end">
-          <button type="button" className="ghost" onClick={() => onClose()}>
+          <button type="button" className="ghost" onClick={close}>
             Cancel
           </button>
           <button className="primary" disabled={!valid || saving}>
@@ -73,6 +77,7 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
           </button>
         </div>
       </form>
-    </div>
+      )}
+    </Modal>
   );
 }

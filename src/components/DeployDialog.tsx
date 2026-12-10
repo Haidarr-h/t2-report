@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useApp } from '../context';
 import { deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome } from '../lib/ops';
-import { isDeployClosed } from '../lib/selectors';
+import { needsResult } from '../lib/selectors';
 import { fmtWib, todayWib } from '../lib/shift';
 import { OUTCOME_LABEL } from './Deploys';
+import Modal from './Modal';
 
 type Result = 'success_note' | 'rescheduled' | 'canceled';
 
@@ -22,7 +23,9 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
 
   const input = { ref, email, notes, exec_date: execDate };
   const valid = ref.trim() !== '' && execDate !== '';
-  const closed = deploy ? isDeployClosed(deploy, now) : false;
+  const [initial] = useState(input);
+  const dirty =
+    Object.entries(initial).some(([k, v]) => input[k as keyof typeof input] !== v) || (result !== null && (resultNote.trim() !== '' || newDate !== ''));
   const showResultButtons = !!deploy && (!deploy.outcome || changing);
 
   /** Save the fields (so nothing typed is lost), then apply `then`, in one write. */
@@ -43,9 +46,9 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
   const resultReady = result === 'success_note' ? resultNote.trim() !== '' : result === 'rescheduled' ? newDate !== '' && newDate !== execDate : true;
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <Modal label={deploy ? 'Deployment' : 'New deployment'} dirty={dirty} onClose={onClose}>
+      {(close) => (
       <form
-        className="card modal"
         onSubmit={(e) => {
           e.preventDefault();
           run(null, deploy ? 'Saved' : 'Deployment added');
@@ -53,7 +56,7 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
       >
         <div className="row between">
           <h2>{deploy ? 'Deployment' : 'New deployment'}</h2>
-          <button type="button" className="ghost" onClick={onClose} aria-label="Close">
+          <button type="button" className="ghost" onClick={close} aria-label="Close">
             ✕
           </button>
         </div>
@@ -88,7 +91,7 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
                 {deploy.outcome_note && <span style={{ display: 'block', marginTop: 4 }}>{deploy.outcome_note}</span>}
               </p>
             )}
-            {!deploy.outcome && closed && <p className="muted small" style={{ margin: '6px 0 0' }}>The date has passed. Record how it went.</p>}
+            {needsResult(deploy, now) && <p className="muted small" style={{ margin: '6px 0 0' }}>The date has passed. Record how it went.</p>}
             {deploy.outcome && !changing && (
               <button type="button" className="ghost small" onClick={() => setChanging(true)}>
                 Change result
@@ -173,7 +176,7 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
             </button>
           )}
           <div className="spacer" />
-          <button type="button" className="ghost" onClick={onClose}>
+          <button type="button" className="ghost" onClick={close}>
             Cancel
           </button>
           <button className="primary" disabled={!valid || saving}>
@@ -189,6 +192,7 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
           </button>
         </div>
       </form>
-    </div>
+      )}
+    </Modal>
   );
 }

@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
 import { ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
-import { diffRows } from './store';
-import { followUp, isDeployClosed, isStale, lastUpdate, needsAck, notesOf } from './selectors';
+import { demoData } from './demo';
+import { diffRows, sheetsStore } from './store';
+import { closedIn, followUp, isDeployClosed, isStale, lastUpdate, needsAck, needsResult, notesOf } from './selectors';
 import { ackWindowStart, shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
-import { TABLES } from './types';
+import { TABLES, type DB } from './types';
 
 const WIB_8_DEC_10AM = Date.parse('2026-12-08T10:00:00+07:00');
 
@@ -135,6 +136,92 @@ describe('issue flow', () => {
   });
 });
 
+describe('48h clock', () => {
+  const make = () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+    return { db, id, item: db.items[0] };
+  };
+
+  it('editing the issue does not count as an update; a written update does', () => {
+    const { db, id, item } = make();
+    vi.setSystemTime(Date.parse('2026-12-11T09:00:00+07:00'));
+    editItem(db, id, { subject: 'fixed typo', ticket_id: 'T', raised_by: 'B' }, 'A');
+    expect(followUp(item)).toBe('stale');
+    addNote(db, id, { author: 'A', body: 'FU' });
+    expect(followUp(item)).toBeNull();
+  });
+
+  it('going back to open or reopening counts from the newest written update', () => {
+    const { db, id, item } = make();
+    vi.setSystemTime(Date.parse('2026-12-11T09:00:00+07:00'));
+    setPending(db, id, { reason: 'Wait', remind_at: '' }, 'A');
+    expect(followUp(item)).toBeNull(); // pending without a date restarts the 48h
+    resumeItem(db, id, 'A');
+    expect(followUp(item)).toBe('stale');
+    closeItem(db, id, 'A');
+    expect(item.last_activity_at).toBe('2026-12-11T09:00:00+07:00');
+    reopenItem(db, id, 'A');
+    expect(followUp(item)).toBe('stale');
+  });
+
+  it('a reminder set for today is flagged today, and editing does not clear it', () => {
+    const { db, id, item } = make();
+    vi.setSystemTime(Date.parse('2026-12-11T09:00:00+07:00'));
+    setPending(db, id, { reason: 'Deploy', remind_at: '2026-12-11' }, 'A');
+    editItem(db, id, { subject: 'y', ticket_id: '', raised_by: 'A' }, 'A');
+    expect(followUp(item)).toBe('remind');
+    addNote(db, id, { author: 'A', body: 'done' });
+    expect(followUp(item)).toBeNull();
+  });
+
+  it('deleting an update on a pending issue keeps the time it was set to pending', () => {
+    const { db, id, item } = make();
+    vi.setSystemTime(Date.parse('2026-12-11T09:00:00+07:00'));
+    setPending(db, id, { reason: 'Wait', remind_at: '' }, 'A');
+    vi.setSystemTime(Date.parse('2026-12-12T09:00:00+07:00'));
+    addNote(db, id, { author: 'A', body: 'oops' });
+    deleteNote(db, db.notes.at(-1)!.id);
+    expect(item.last_activity_at).toBe('2026-12-11T09:00:00+07:00');
+  });
+});
+
+describe('closed filter', () => {
+  it('splits closed issues by calendar month, across a year boundary', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+    closeItem(db, id, 'A');
+    const jan = Date.parse('2027-01-01T00:30:00+07:00');
+    expect(closedIn(db.items[0], 'this-month')).toBe(true);
+    expect(closedIn(db.items[0], 'this-month', jan)).toBe(false);
+    expect(closedIn(db.items[0], 'last-month', jan)).toBe(true);
+    expect(closedIn(db.items[0], 'all', jan)).toBe(true);
+  });
+});
+
+describe('export shift', () => {
+  it('is automatic, or can be overridden to the shift that just ended', () => {
+    const ms = Date.parse('2026-12-09T07:05:00+07:00');
+    const head = (from?: 1 | 2 | 3) => hoText(emptyDB(), ms, 3, from).split('\n')[0];
+    expect(head()).toBe('HO Shift 1 ke Shift 2 (09/12/2026) :');
+    expect(head(3)).toBe('HO Shift 3 ke Shift 1 (08/12/2026) :');
+    expect(head(2)).toBe('HO Shift 2 ke Shift 3 (08/12/2026) :');
+    expect(head(1)).toBe('HO Shift 1 ke Shift 2 (09/12/2026) :');
+  });
+});
+
+describe('sample data', () => {
+  it('shows every case, on any day of the month', () => {
+    for (const day of ['2026-12-01T00:30:00+07:00', '2026-12-31T23:30:00+07:00']) {
+      vi.setSystemTime(Date.parse(day));
+      const db = demoData('Local user');
+      expect(db.items.filter((i) => followUp(i))).toHaveLength(4);
+      expect(db.items.filter((i) => closedIn(i, 'last-month')).length).toBeGreaterThan(0);
+      expect(db.deploys.filter((d) => needsResult(d))).toHaveLength(1);
+    }
+  });
+});
+
 describe('storage', () => {
   it('re-reads before writing, so a concurrent change is not overwritten', async () => {
     const files = new Map<string, string>();
@@ -168,6 +255,48 @@ describe('sheet sync', () => {
       appends: [{ id: 'd', body: 'added' }],
       deletes: ['c'],
     });
+  });
+
+  it('a teammate deleting a row during our save does not make us overwrite another row', async () => {
+    const tabs: Record<string, string[][]> = Object.fromEntries(Object.values(TABLES).map((t) => [t.tab, [[...t.cols]]]));
+    let beforeWrite: (() => Promise<unknown>) | null = null;
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
+      const path = decodeURIComponent(url.split('/spreadsheets/SHEET')[1]);
+      const body = init?.body ? JSON.parse(init.body) : null;
+      const reply = (x: unknown) => ({ ok: true, json: async () => structuredClone(x) });
+      if (path.startsWith('?fields')) return reply({ sheets: Object.keys(tabs).map((title) => ({ properties: { title } })) });
+      if (path.startsWith('/values:batchGet')) return reply({ valueRanges: Object.values(TABLES).map((t) => ({ values: tabs[t.tab] })) });
+      const append = path.match(/^\/values\/(\w+)!A1:append/);
+      if (append) return reply(tabs[append[1]].push(...body.values));
+      if (path === '/values:batchUpdate') {
+        const hook = beforeWrite;
+        beforeWrite = null;
+        await hook?.();
+        for (const { range, values } of body.data) {
+          const [tab, cell] = range.split('!A');
+          tabs[tab][Number(cell) - 1] = values[0];
+        }
+        return reply({});
+      }
+      throw new Error('unexpected call ' + path);
+    });
+    try {
+      const me = sheetsStore('SHEET', () => 'token');
+      const teammate = sheetsStore('SHEET', () => 'token');
+      await me.mutate((db) => {
+        const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+        for (const body of ['first', 'second', 'third']) addNote(db, id, { author: 'A', body });
+      });
+      const noteId = (db: DB, body: string) => db.notes.find((n) => n.body === body)!.id;
+      beforeWrite = () => teammate.mutate((db) => deleteNote(db, noteId(db, 'first')));
+      await me.mutate((db) => editNote(db, noteId(db, 'second'), { body: 'second, edited' }, 'A'));
+      await teammate.mutate((db) => addNote(db, db.items[0].id, { author: 'B', body: 'fourth' }));
+      const db = await me.load();
+      expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'second, edited', 'third', 'fourth']);
+      expect(db.items).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('imports CSV rows once; re-running skips existing ids', () => {
@@ -226,6 +355,26 @@ describe('pending', () => {
     addNote(db, id, { author: 'Dimas', body: 'Deployment done, monitoring' });
     expect(followUp(item)).toBeNull();
     expect(followUp(item, Date.parse('2026-12-19T01:00:00+07:00'))).toBe('stale');
+  });
+
+  it('remind time: quiet until that time, then flagged until an update after it', () => {
+    const { db, id, item } = make();
+    setPending(db, id, { reason: 'Deploy', remind_at: '2026-12-08', remind_time: '14:00' }, 'Raihan');
+    expect(notesOf(db, id).at(-1)?.body).toBe('Set to pending: Deploy · remind 08/12/2026 14:00');
+    at('2026-12-08T13:00:00+07:00');
+    addNote(db, id, { author: 'A', body: 'too early to count' });
+    expect(followUp(item, Date.parse('2026-12-08T13:59:00+07:00'))).toBeNull();
+    at('2026-12-08T14:00:00+07:00');
+    expect(followUp(item)).toBe('remind');
+    expect(hoText(db)).toContain('> Pending: Deploy (remind 08/12 14:00)');
+    at('2026-12-08T14:05:00+07:00');
+    addNote(db, id, { author: 'A', body: 'done' });
+    expect(followUp(item)).toBeNull();
+    setPending(db, id, { reason: 'Deploy', remind_at: '', remind_time: '15:00' }, 'Raihan'); // a time needs a date
+    expect(item.remind_time).toBe('');
+    setPending(db, id, { reason: 'Deploy', remind_at: '2026-12-09', remind_time: '15:00' }, 'Raihan');
+    resumeItem(db, id, 'Raihan');
+    expect(item.remind_time).toBe('');
   });
 
   it('"no follow-up" (takedown) is never flagged, except on a remind date', () => {
@@ -357,18 +506,19 @@ describe('support deploy', () => {
   const ms = (iso: string) => Date.parse(iso);
   const input = { ref: ' CRQ000000000001 ', email: 'Deploy checkout fix', notes: 'Shift 3 executes\n', exec_date: '2026-12-10' };
 
-  it('open until its date has passed or it has a result', () => {
+  it('open until it has a result, even after its date has passed', () => {
     const db = emptyDB();
     vi.setSystemTime(ms('2026-12-09T14:00:00+07:00'));
     const id = saveDeploy(db, null, input, 'Haidar');
     const d = db.deploys[0];
     expect(d).toMatchObject({ id, ref: 'CRQ000000000001', notes: 'Shift 3 executes', outcome: '', created_by: 'Haidar' });
-    expect(isDeployClosed(d, ms('2026-12-09T23:30:00+07:00'))).toBe(false);
-    expect(isDeployClosed(d, ms('2026-12-10T05:00:00+07:00'))).toBe(false); // still the execution date (S3 runs past midnight)
-    expect(isDeployClosed(d, ms('2026-12-11T00:00:00+07:00'))).toBe(true); // date passed
+    expect(needsResult(d, ms('2026-12-10T23:30:00+07:00'))).toBe(false); // still the execution date
+    expect(needsResult(d, ms('2026-12-11T00:00:00+07:00'))).toBe(true); // date passed
+    expect(isDeployClosed(d)).toBe(false);
     setDeployOutcome(db, id, 'success_note', ' Rolled back once, then ok ', 'Naufal');
     expect(d).toMatchObject({ outcome: 'success_note', outcome_note: 'Rolled back once, then ok', outcome_by: 'Naufal' });
-    expect(isDeployClosed(d, ms('2026-12-09T15:00:00+07:00'))).toBe(true); // result set before the date
+    expect(isDeployClosed(d)).toBe(true);
+    expect(needsResult(d, ms('2026-12-11T00:00:00+07:00'))).toBe(false);
   });
 
   it('rescheduling moves the date, clears the result and logs it in the notes', () => {
@@ -379,7 +529,7 @@ describe('support deploy', () => {
     rescheduleDeploy(db, id, '2026-12-14', 'Waiting approval', 'Raihan');
     expect(db.deploys[0]).toMatchObject({ exec_date: '2026-12-14', outcome: '', outcome_note: '' });
     expect(db.deploys[0].notes).toBe('Shift 3 executes\n10/12 Raihan: Rescheduled 10/12 -> 14/12, Waiting approval');
-    expect(isDeployClosed(db.deploys[0], Date.now())).toBe(false);
+    expect(isDeployClosed(db.deploys[0])).toBe(false);
     rescheduleDeploy(db, id, '2026-12-14', '', 'Raihan'); // same date: nothing happens
     expect(db.deploys[0].notes.split('\n')).toHaveLength(2);
     saveDeploy(db, id, { ...input, ref: 'SR123' }, 'Raihan');
@@ -388,7 +538,7 @@ describe('support deploy', () => {
     expect(db.deploys).toHaveLength(0);
   });
 
-  it('HO text lists only open deployments, soonest first', () => {
+  it('HO text lists deployments without a result, oldest date first', () => {
     const db = emptyDB();
     vi.setSystemTime(ms('2026-12-09T14:00:00+07:00'));
     saveDeploy(db, null, { ref: 'CRQ2', email: 'Second', notes: 'bring rollback plan', exec_date: '2026-12-11' }, 'A');
@@ -397,9 +547,8 @@ describe('support deploy', () => {
     setDeployOutcome(db, done, 'success', '', 'A');
     saveDeploy(db, null, { ref: 'CRQ-1', email: 'Past', notes: '', exec_date: '2026-12-08' }, 'A');
     const text = hoText(db, Date.now());
-    expect(text).toContain('Support Deployment :\n\n1. CRQ1 => 10/12\nTitle: First\n\n2. CRQ2 => 11/12\nTitle: Second\n> bring rollback plan\n');
+    expect(text).toContain('Support Deployment :\n\n1. CRQ-1 => 08/12 (needs result)\nTitle: Past\n\n2. CRQ1 => 10/12\nTitle: First\n\n3. CRQ2 => 11/12\nTitle: Second\n> bring rollback plan\n');
     expect(text).not.toContain('CRQ0');
-    expect(text).not.toContain('CRQ-1');
     expect(hoText(emptyDB())).not.toContain('Support Deployment');
   });
 });

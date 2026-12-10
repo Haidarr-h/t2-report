@@ -120,6 +120,27 @@ input, select, textarea {
   box-shadow: var(--shadow-sm);
 }
 textarea { resize: vertical; }
+
+/* Dropdowns: our own arrow everywhere, and a list in the app's style where the browser supports it (Chrome, Edge). */
+select {
+  appearance: none; cursor: pointer; padding-right: 36px; font-weight: 500;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2398a2b3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center;
+}
+select:hover { background-color: var(--surface-2); }
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select::picker-icon { display: none; }
+  ::picker(select) {
+    margin: 4px 0; padding: 4px;
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow);
+  }
+  option { padding: 8px 12px; border-radius: 8px; gap: 8px; font-size: 13px; font-weight: 500; cursor: pointer; }
+  option:hover, option:focus-visible { background: var(--surface-2); outline: none; }
+  option:checked { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  option::checkmark { order: 1; margin-left: auto; }
+}
 input:focus, textarea:focus, select:focus { outline: 3px solid var(--accent-soft); border-color: var(--accent); }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; color: var(--text-2); }
 label.inline { flex-direction: row; align-items: center; gap: 10px; }
@@ -159,10 +180,18 @@ button.danger:hover:not(:disabled) { background: var(--danger-soft); }
 .loading { min-height: 100vh; display: grid; place-items: center; }
 
 /* ---------- Shell ---------- */
-.shell { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
+/* --bar = height of the "Sign in again" bar when it's shown. */
+:root { --bar: 0px; }
+:root.has-bar { --bar: 52px; }
+.session-bar {
+  position: fixed; top: 0; left: 0; right: 0; height: 52px; z-index: 90;
+  display: flex; align-items: center; justify-content: center; gap: 14px; padding: 0 16px;
+  background: var(--warn-soft); color: var(--warn); border-bottom: 1px solid var(--warn-line); font-weight: 600;
+}
+.shell { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; padding-top: var(--bar); }
 
 .sidebar {
-  position: sticky; top: 0; height: 100vh;
+  position: sticky; top: var(--bar); height: calc(100vh - var(--bar));
   display: flex; flex-direction: column;
   background: var(--surface);
   border-right: 1px solid var(--border);
@@ -222,7 +251,7 @@ button.danger:hover:not(:disabled) { background: var(--danger-soft); }
 
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar {
-  position: sticky; top: 0; z-index: 10;
+  position: sticky; top: var(--bar); z-index: 10;
   display: flex; align-items: center; gap: 14px;
   padding: 16px 32px;
   background: color-mix(in srgb, var(--bg) 88%, transparent);
@@ -231,7 +260,6 @@ button.danger:hover:not(:disabled) { background: var(--danger-soft); }
 }
 .crumb-path { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted); }
 .crumb-path span { margin: 0 4px; }
-.crumb-title { font-size: 18px; font-weight: 700; }
 
 .search-field {
   flex-direction: row; align-items: center; gap: 8px;
@@ -356,12 +384,17 @@ button.danger:hover:not(:disabled) { background: var(--danger-soft); }
 .s-closed { color: var(--muted); background: var(--surface-2); border-color: var(--border); }
 
 /* ---------- Issue panel & form ---------- */
-.overlay { position: fixed; inset: 0; z-index: 50; background: rgb(16 24 40 / 0.45); display: grid; place-items: center; padding: 16px; overflow: auto; }
+.overlay { position: fixed; inset: var(--bar) 0 0; z-index: 50; background: rgb(16 24 40 / 0.45); display: grid; place-items: center; padding: 16px; overflow: auto; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; }
 .modal { width: 100%; max-width: 560px; box-shadow: var(--shadow); }
+.confirm-modal { max-width: 400px; }
+.overlay > [role]:focus { outline: none; }
+.remind-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.demo-banner { display: flex; align-items: center; gap: 12px; }
+.period-filter select { width: auto; }
 
 .drawer-wrap { place-items: stretch end; padding: 0; }
-.drawer { width: min(640px, 100vw); height: 100vh; overflow-y: auto; background: var(--surface); padding: 24px 28px 48px; box-shadow: var(--shadow); }
+.drawer { width: min(640px, 100vw); height: calc(100vh - var(--bar)); overflow-y: auto; background: var(--surface); padding: 24px 28px 48px; box-shadow: var(--shadow); }
 .drawer-head { display: flex; justify-content: space-between; gap: 12px; }
 .drawer-head h2 { margin: 4px 0 8px; }
 .head-actions { display: flex; gap: 4px; align-items: flex-start; }
@@ -434,7 +467,7 @@ button.danger:hover:not(:disabled) { background: var(--danger-soft); }
   .sb-nav { flex-direction: row; }
   .sb-link.on::before { display: none; }
   .sb-bottom { margin: 0 0 0 auto; flex-direction: row; align-items: center; }
-  .sb-section, .sb-user-text, .theme-seg span { display: none; }
+  .sb-notify, .sb-section, .sb-user-text, .theme-seg span { display: none; }
   .sb-appearance { padding: 0; }
   .sb-user { padding: 4px; }
   .topbar { padding: 12px 16px; flex-wrap: wrap; position: static; }
@@ -455,9 +488,13 @@ button.danger:hover:not(:disabled) { background: var(--danger-soft); }
 .pending-label { font-size: 12px; font-weight: 600; color: var(--violet); text-transform: uppercase; letter-spacing: 0.04em; }
 .pending-reason { font-weight: 600; margin: 2px 0 4px; white-space: pre-wrap; }
 .row.between { justify-content: space-between; margin-top: 0; }
-.export-modal { max-width: 720px; }
+.export-modal { max-width: 1040px; }
+.export-options { gap: 10px 16px; }
+.export-options label.inline { white-space: nowrap; }
+.export-options select, .export-options input { width: auto; }
 .export-modal h2 { margin: 0; }
-.export-preview { width: 100%; margin-top: 10px; font-size: 12.5px; white-space: pre; }
+/* As tall as the window allows; long lines wrap (on screen only, the copied text is unchanged). */
+.export-preview { display: block; width: 100%; height: max(220px, 100vh - 430px); margin-top: 10px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 label.check { font-weight: 400; gap: 8px; }
 label.check input { width: auto; }
 

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../context';
 import { ackItem, addNote, closeItem, deleteNote, editItem, editNote, reopenItem, resumeItem, setPending } from '../lib/ops';
 import { followUp, needsAck, notesOf } from '../lib/selectors';
 import { ago, fmtDate, fmtWib, todayWib } from '../lib/shift';
 import type { Note } from '../lib/types';
 import { IconPencil, IconTrash } from './Icons';
+import Modal, { DiscardDialog } from './Modal';
 
 export default function IssueDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const { db, now, me, mutate, toast, saving } = useApp();
@@ -19,13 +20,15 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
   const [pendingForm, setPendingForm] = useState(false);
   const [reason, setReason] = useState('');
   const [remindAt, setRemindAt] = useState('');
+  const [remindTime, setRemindTime] = useState('');
   const [quiet, setQuiet] = useState(false);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  /** Timeline entries being edited with unsaved changes. */
+  const [dirtyEntries, setDirtyEntries] = useState<string[]>([]);
+  const onEntryDirty = useCallback(
+    (entry: string, d: boolean) => setDirtyEntries((list) => (d === list.includes(entry) ? list : d ? [...list, entry] : list.filter((x) => x !== entry))),
+    [],
+  );
 
   if (!item) return null;
   const notes = notesOf(db, id);
@@ -34,6 +37,12 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
   const needName = !by.trim();
   const fu = followUp(item, now);
   const ack = needsAck(item, now);
+
+  const dirty =
+    body.trim() !== '' ||
+    (editing && (subject !== item.subject || ticket !== item.ticket_id || raisedBy !== item.raised_by)) ||
+    (pendingForm && (reason !== item.pending_reason || remindAt !== item.remind_at || remindTime !== item.remind_time || quiet !== (item.follow_up === 'none'))) ||
+    dirtyEntries.length > 0;
 
   /** Run a change; `label` marks which button shows the spinner while it saves. */
   const run = async (fn: Parameters<typeof mutate>[0], msg: string, label = 'other') => {
@@ -64,6 +73,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
   const openPendingForm = () => {
     setReason(item.pending_reason);
     setRemindAt(item.remind_at);
+    setRemindTime(item.remind_time);
     setQuiet(item.follow_up === 'none');
     setPendingForm(true);
   };
@@ -74,7 +84,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
       (d) => {
         // Save a typed update first so it isn't lost.
         if (body.trim()) addNote(d, id, { author: by.trim(), body });
-        setPending(d, id, { reason, remind_at: remindAt, quiet }, by.trim());
+        setPending(d, id, { reason, remind_at: remindAt, remind_time: remindTime, quiet }, by.trim());
       },
       pending ? 'Pending updated' : 'Set to pending',
       'pending',
@@ -84,8 +94,9 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
   };
 
   return (
-    <div className="overlay drawer-wrap" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <aside className="drawer">
+    <Modal label={item.subject} dirty={dirty} onClose={onClose} overlayClass="drawer-wrap" className="drawer">
+      {(close) => (
+      <>
         <div className="drawer-head">
           <div className="grow">
             {editing ? (
@@ -158,7 +169,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                 Edit
               </button>
             )}
-            <button className="ghost" onClick={onClose} aria-label="Close panel">
+            <button className="ghost" onClick={close} aria-label="Close panel">
               ✕
             </button>
           </div>
@@ -191,7 +202,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
               <div className="pending-reason">{item.pending_reason}</div>
               <div className="muted small">
                 {[
-                  item.remind_at && `Remind me at ${fmtDate(item.remind_at)}`,
+                  item.remind_at && `Remind me at ${fmtDate(item.remind_at)}${item.remind_time && ` ${item.remind_time} WIB`}`,
                   item.follow_up === 'none' ? 'No follow-up (takedown)' : !item.remind_at && 'Follow up if no update for 48h',
                 ]
                   .filter(Boolean)
@@ -217,11 +228,27 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                   placeholder="e.g. Wait app owner, waiting fix or deployment, vendor checking"
                 />
               </label>
-              <label>
-                Remind me at <span className="muted">(optional)</span>
-                <input type="date" min={todayWib(now)} value={remindAt} onChange={(e) => setRemindAt(e.target.value)} />
-              </label>
-              <div className="muted small">On this date the issue shows up in “Needs follow-up” again, e.g. the day of the deployment.</div>
+              <div className="remind-row">
+                <label>
+                  Remind me at (optional)
+                  <input
+                    type="date"
+                    min={todayWib(now)}
+                    value={remindAt}
+                    onChange={(e) => {
+                      setRemindAt(e.target.value);
+                      if (!e.target.value) setRemindTime('');
+                    }}
+                  />
+                </label>
+                <label>
+                  Time in WIB (optional)
+                  <input type="time" disabled={!remindAt} value={remindTime} onChange={(e) => setRemindTime(e.target.value)} />
+                </label>
+              </div>
+              <div className="muted small">
+                From then on the issue shows up in “Needs follow-up” again, e.g. the day of the deployment. Without a time, it starts at 00:00.
+              </div>
               <label className="inline check">
                 <input type="checkbox" checked={quiet} onChange={(e) => setQuiet(e.target.checked)} />
                 No follow-up (takedown): don't flag it after 48h without an update
@@ -305,13 +332,15 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
               note={n}
               editor={by.trim()}
               saving={saving}
+              onDirty={onEntryDirty}
               onSave={(patch) => run((d) => editNote(d, n.id, patch, by.trim()), 'Entry updated')}
               onDelete={() => run((d) => deleteNote(d, n.id), 'Entry deleted')}
             />
           ))}
         </ol>
-      </aside>
-    </div>
+      </>
+      )}
+    </Modal>
   );
 }
 
@@ -319,16 +348,33 @@ interface EntryProps {
   note: Note;
   editor: string;
   saving: boolean;
+  onDirty: (id: string, dirty: boolean) => void;
   onSave: (patch: { body: string; author: string }) => Promise<void>;
   onDelete: () => Promise<void>;
 }
 
-function TimelineEntry({ note: n, editor, saving, onSave, onDelete }: EntryProps) {
+function TimelineEntry({ note: n, editor, saving, onDirty, onSave, onDelete }: EntryProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(n.body);
   const [author, setAuthor] = useState(n.author);
   const save = () => onSave({ body: draft, author }).then(() => setEditing(false));
   const editable = n.kind !== 'system';
+  const [asking, setAsking] = useState(false);
+  const dirty = editing && (draft !== n.body || author !== n.author);
+
+  useEffect(() => {
+    onDirty(n.id, dirty);
+    return () => onDirty(n.id, false);
+  }, [n.id, dirty, onDirty]);
+
+  /** Esc while editing an entry cancels the edit, not the whole panel. */
+  const onEsc = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (dirty) setAsking(true);
+    else setEditing(false);
+  };
 
   return (
     <li className={`tl tl-${n.kind}`}>
@@ -378,7 +424,7 @@ function TimelineEntry({ note: n, editor, saving, onSave, onDelete }: EntryProps
         )}
       </div>
       {editing ? (
-        <div className="tl-editor">
+        <div className="tl-editor" onKeyDown={onEsc}>
           <label className="inline tl-author">
             Written by
             <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Name" />
@@ -389,7 +435,6 @@ function TimelineEntry({ note: n, editor, saving, onSave, onDelete }: EntryProps
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') setEditing(false);
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && editor && draft.trim()) save();
             }}
           />
@@ -412,6 +457,15 @@ function TimelineEntry({ note: n, editor, saving, onSave, onDelete }: EntryProps
         </div>
       ) : (
         <NoteBody body={n.body} />
+      )}
+      {asking && (
+        <DiscardDialog
+          onKeep={() => setAsking(false)}
+          onDiscard={() => {
+            setAsking(false);
+            setEditing(false);
+          }}
+        />
       )}
     </li>
   );

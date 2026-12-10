@@ -1,22 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useApp } from '../context';
 import { hoText, xlsxSheets } from '../lib/export';
-import { todayWib } from '../lib/shift';
+import { nextShiftNo, shiftAt, todayWib, type ShiftNo } from '../lib/shift';
 import { IconDownload } from './Icons';
+import Modal from './Modal';
 
 /** Export the handover: copy the HO text, or download an Excel file. */
 export default function ExportDialog({ onClose }: { onClose: () => void }) {
   const { db, now, toast } = useApp();
   const [perItem, setPerItem] = useState(3);
+  const [from, setFrom] = useState<ShiftNo | undefined>(); // undefined = automatic
+  const auto = shiftAt(now).no;
   const [closedSince, setClosedSince] = useState(todayWib(now).slice(0, 8) + '01');
   const [downloading, setDownloading] = useState(false);
-  const text = useMemo(() => hoText(db, now, perItem), [db, now, perItem]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const text = useMemo(() => hoText(db, now, perItem, from), [db, now, perItem, from]);
 
   const copy = async () => {
     try {
@@ -56,11 +53,12 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="card modal export-modal" role="dialog" aria-labelledby="export-title">
+    <Modal label="Export HO" className="card modal export-modal" onClose={onClose}>
+      {(close) => (
+      <>
         <div className="row between">
-          <h2 id="export-title">Export HO</h2>
-          <button className="ghost" onClick={onClose} aria-label="Close">
+          <h2>Export HO</h2>
+          <button className="ghost" onClick={close} aria-label="Close">
             ✕
           </button>
         </div>
@@ -69,7 +67,16 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
         </p>
 
         <h3>HO text</h3>
-        <div className="row wrap">
+        <div className="row wrap export-options">
+          <label className="inline">
+            Shift
+            <select value={from ?? ''} onChange={(e) => setFrom(e.target.value ? (Number(e.target.value) as ShiftNo) : undefined)}>
+              <option value="">{`Automatic (${auto} → ${nextShiftNo(auto)})`}</option>
+              {([1, 2, 3] as ShiftNo[]).map((no) => (
+                <option key={no} value={no}>{`Shift ${no} → ${nextShiftNo(no)}`}</option>
+              ))}
+            </select>
+          </label>
           <label className="inline">
             Updates per issue
             <select value={perItem} onChange={(e) => setPerItem(Number(e.target.value))}>
@@ -83,11 +90,11 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
             Copy text
           </button>
         </div>
-        <textarea className="mono export-preview" readOnly rows={12} value={text} onFocus={(e) => e.target.select()} />
+        <textarea className="mono export-preview" readOnly value={text} onFocus={(e) => e.target.select()} />
 
         <h3>Excel</h3>
         <p className="muted small">Sheets: HO, Pending, Closed and Timeline (every entry of those issues).</p>
-        <div className="row wrap">
+        <div className="row wrap export-options">
           <label className="inline">
             Closed issues since
             <input type="date" value={closedSince} onChange={(e) => setClosedSince(e.target.value)} />
@@ -105,7 +112,8 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
             )}
           </button>
         </div>
-      </div>
-    </div>
+      </>
+      )}
+    </Modal>
   );
 }
