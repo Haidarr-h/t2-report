@@ -44,6 +44,8 @@ export function createItem(db: DB, input: { subject: string; ticket_id: string; 
     pending_reason: '',
     remind_at: '',
     follow_up: '',
+    acked_at: '',
+    acked_by: '',
   });
   addNote(db, id, { author: input.raised_by, kind: 'system', body: 'Issue created' });
   return id;
@@ -168,6 +170,14 @@ export function importRows(db: DB, items: Item[], notes: Note[]): { items: numbe
   db.items.push(...newItems);
   db.notes.push(...newNotes);
   return { items: newItems.length, notes: newNotes.length };
+}
+
+/** "I rechecked the mailbox for this issue." Doesn't touch the timeline or the 48h follow-up clock. */
+export function ackItem(db: DB, id: string, author: string): void {
+  const item = db.items.find((i) => i.id === id);
+  if (!item || item.status === 'closed') return;
+  item.acked_at = wibIso();
+  item.acked_by = author;
 }
 
 /** Save the shared free-text "Notes" page (appended to the HO text). */

@@ -1,17 +1,18 @@
 import { useMemo } from 'react';
 import { useApp } from '../context';
-import { followUp, isStale, lastUpdate } from '../lib/selectors';
+import { followUp, isStale, lastUpdate, needsAck } from '../lib/selectors';
 import { ago, fmtShortDate, fmtWib } from '../lib/shift';
 import type { Item } from '../lib/types';
 import Avatar from './Avatar';
 import { IconChevronRight, IconSearch, IconX } from './Icons';
 
-export type View = 'open' | 'pending' | 'stale' | 'mine' | 'closed' | 'all';
+export type View = 'open' | 'pending' | 'stale' | 'ack' | 'mine' | 'closed' | 'all';
 
 const VIEWS: { id: View; label: string }[] = [
   { id: 'open', label: 'Open' },
   { id: 'pending', label: 'Pending' },
   { id: 'stale', label: 'Needs follow-up' },
+  { id: 'ack', label: 'Needs ack' },
   { id: 'mine', label: 'Raised by me' },
   { id: 'closed', label: 'Closed' },
   { id: 'all', label: 'All' },
@@ -24,6 +25,7 @@ export default function WorkItems({ view }: { view: View }) {
     open: (i) => i.status === 'open',
     pending: (i) => i.status === 'pending',
     stale: (i) => isStale(i, now),
+    ack: (i) => needsAck(i, now),
     mine: (i) => !!me && i.raised_by.toLowerCase() === me.toLowerCase(),
     closed: (i) => i.status === 'closed',
     all: () => true,

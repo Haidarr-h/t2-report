@@ -16,7 +16,7 @@ import SignIn from './components/SignIn';
 import { IconPlus, IconSearch, IconDownload, IconRefresh } from './components/Icons';
 
 const POLL_MS = 20_000;
-const VIEWS: View[] = ['open', 'pending', 'stale', 'mine', 'closed', 'all'];
+const VIEWS: View[] = ['open', 'pending', 'stale', 'ack', 'mine', 'closed', 'all'];
 type Route = { page: Page | 'import'; view: View };
 
 /** #dashboard | #work-items | #work-items/<view> | #notes | #import */

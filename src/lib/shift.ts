@@ -35,6 +35,15 @@ export function shiftAt(ms = Date.now()): ShiftInfo {
   };
 }
 
+/** Ack windows open 1h before each shift ends: 06:00, 14:00 and 22:00 WIB. Returns the latest start at or before `ms`. */
+export function ackWindowStart(ms = Date.now()): number {
+  const w = ms + OFF;
+  const dayStart = Math.floor(w / (24 * H)) * 24 * H;
+  const h = (w - dayStart) / H;
+  const startH = [22, 14, 6].find((x) => h >= x);
+  return (startH === undefined ? dayStart - 2 * H : dayStart + startH * H) - OFF;
+}
+
 export const nextShiftNo = (n: ShiftNo): ShiftNo => (n === 3 ? 1 : ((n + 1) as ShiftNo));
 
 /** ISO 8601 with +07:00, e.g. 2026-12-08T07:15:00+07:00 */

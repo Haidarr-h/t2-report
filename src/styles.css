@@ -270,6 +270,7 @@ button.danger:hover:not(:disabled) { background: var(--danger-soft); }
 .stat-label { font-weight: 700; font-size: 15px; margin-top: 6px; }
 .stat-hint { font-size: 13px; color: var(--muted); margin-top: 2px; }
 
+.panels-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .panels { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; align-items: start; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); overflow: hidden; }
 .panel-head { display: flex; gap: 12px; align-items: center; padding: 18px 20px; border-bottom: 1px solid var(--border); }
@@ -449,3 +450,6 @@ label.check input { width: auto; }
 .feed-more:hover { background: var(--accent-soft); }
 
 .notes-box { width: 100%; white-space: pre-wrap; line-height: 1.5; }
+
+.ack-box { display: flex; gap: 12px; align-items: center; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--border); border-left: 3px solid var(--border-strong); border-radius: 0 var(--radius) var(--radius) 0; background: var(--surface-2); }
+.ack-box.due { border-left-color: var(--accent); }

@@ -20,6 +20,9 @@ export interface Item {
   remind_at: string;
   /** 'none' = pending but never flagged for follow-up (takedown); '' = normal rules. */
   follow_up: string;
+  /** Last mailbox check (the Ack button), WIB ISO. Needed once per ack window; see needsAck. */
+  acked_at: string;
+  acked_by: string;
 }
 
 export type NoteKind = 'note' | 'system' | 'import';
@@ -58,7 +61,7 @@ export const TABLES: { [K in keyof DB]: { file: string; tab: string; cols: reado
   items: {
     file: 'items.csv',
     tab: 'issues',
-    cols: ['id', 'ticket_id', 'subject', 'raised_by', 'status', 'created_at', 'updated_at', 'last_activity_at', 'closed_at', 'closed_by', 'pending_reason', 'remind_at', 'follow_up'],
+    cols: ['id', 'ticket_id', 'subject', 'raised_by', 'status', 'created_at', 'updated_at', 'last_activity_at', 'closed_at', 'closed_by', 'pending_reason', 'remind_at', 'follow_up', 'acked_at', 'acked_by'],
   },
   notes: {
     file: 'notes.csv',

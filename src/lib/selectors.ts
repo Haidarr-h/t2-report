@@ -1,4 +1,4 @@
-import { hoursSince, STALE_HOURS, todayWib } from './shift';
+import { ackWindowStart, hoursSince, STALE_HOURS, todayWib } from './shift';
 import type { DB, Item, Note } from './types';
 
 export type FollowUp = 'remind' | 'stale';
@@ -22,6 +22,10 @@ export function followUp(i: Item, now = Date.now()): FollowUp | null {
 
 /** Needs a follow-up (remind date reached, or no update for more than 48h). */
 export const isStale = (i: Item, now = Date.now()) => followUp(i, now) !== null;
+
+/** Open or pending issue whose mailbox hasn't been rechecked (Ack) since the current ack window opened. */
+export const needsAck = (i: Item, now = Date.now()) =>
+  i.status !== 'closed' && (!i.acked_at || Date.parse(i.acked_at) < ackWindowStart(now));
 
 /** Timeline, oldest first (insertion order breaks ties). */
 export function notesOf(db: DB, itemId: string): Note[] {

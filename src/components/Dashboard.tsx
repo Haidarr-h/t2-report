@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useApp } from '../context';
-import { followUp, isStale } from '../lib/selectors';
-import { ago, fmtShortDate, fmtWib, shiftAt, todayWib } from '../lib/shift';
+import { followUp, isStale, needsAck } from '../lib/selectors';
+import { ackWindowStart, ago, fmtShortDate, fmtWib, shiftAt, todayWib, wibIso } from '../lib/shift';
 import Avatar from './Avatar';
 import { IconAlert, IconArrowUpRight, IconCheckCircle, IconClock, IconLayers, IconMessage } from './Icons';
 
@@ -57,6 +57,8 @@ export default function Dashboard() {
   const pending = db.items.filter((i) => i.status === 'pending');
   const remindToday = pending.filter((i) => i.remind_at === today).length;
   const stale = db.items.filter((i) => isStale(i, now)).sort((a, b) => a.last_activity_at.localeCompare(b.last_activity_at));
+  const toAck = db.items.filter((i) => needsAck(i, now)).sort((a, b) => a.acked_at.localeCompare(b.acked_at));
+  const ackSince = fmtWib(wibIso(ackWindowStart(now))).slice(6);
   const closedMonth = db.items.filter((i) => i.status === 'closed' && i.closed_at.startsWith(month)).length;
   const newToday = db.items.filter((i) => i.created_at.startsWith(today)).length;
 
@@ -149,6 +151,7 @@ export default function Dashboard() {
           )}
         </section>
 
+        <div className="panels-col">
         <section className="panel">
           <header className="panel-head">
             <span className="stat-icon tone-orange small">
@@ -183,6 +186,40 @@ export default function Dashboard() {
             </ul>
           )}
         </section>
+
+        <section className="panel">
+          <header className="panel-head">
+            <span className="stat-icon tone-blue small">
+              <IconCheckCircle size={16} />
+            </span>
+            <div className="grow">
+              <div className="panel-title">Needs ack</div>
+              <div className="panel-sub">Recheck the emails since {ackSince}, then press Ack</div>
+            </div>
+            <a className="link-btn" href="#work-items/ack">
+              Open list →
+            </a>
+          </header>
+          {toAck.length === 0 ? (
+            <div className="panel-empty">All emails have been checked this round.</div>
+          ) : (
+            <ul className="fu-list">
+              {toAck.slice(0, 8).map((i) => (
+                <li key={i.id}>
+                  <button className="fu-row" onClick={() => openIssue(i.id)}>
+                    <span className="fu-main">
+                      <span className="fu-subject">{i.subject}</span>
+                      {i.ticket_id && <span className="ticket-chip">{i.ticket_id}</span>}
+                    </span>
+                    <span className="fu-age">{i.acked_at ? `Acked ${ago(i.acked_at, now)}` : 'Never acked'}</span>
+                  </button>
+                </li>
+              ))}
+              {toAck.length > 8 && <li className="panel-more">+{toAck.length - 8} more</li>}
+            </ul>
+          )}
+        </section>
+        </div>
       </div>
     </div>
   );

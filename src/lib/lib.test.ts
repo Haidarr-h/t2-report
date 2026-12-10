@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { ackItem, addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { diffRows } from './store';
-import { followUp, isStale, lastUpdate, notesOf } from './selectors';
-import { shiftAt, wibIso } from './shift';
+import { followUp, isStale, lastUpdate, needsAck, notesOf } from './selectors';
+import { ackWindowStart, shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
 import { TABLES } from './types';
 
@@ -300,5 +300,35 @@ describe('extra notes', () => {
     expect(db.extras[0]).toMatchObject({ updated_at: at, updated_by: 'Raihan' });
     setExtra(db, '', 'Raihan');
     expect(hoText(db)).not.toContain('CRQ');
+  });
+});
+
+describe('ack', () => {
+  const ms = (iso: string) => Date.parse(iso);
+
+  it('windows open at 06:00, 14:00 and 22:00 WIB', () => {
+    expect(ackWindowStart(ms('2026-12-09T14:30:00+07:00'))).toBe(ms('2026-12-09T14:00:00+07:00'));
+    expect(ackWindowStart(ms('2026-12-09T21:59:00+07:00'))).toBe(ms('2026-12-09T14:00:00+07:00'));
+    expect(ackWindowStart(ms('2026-12-09T22:00:00+07:00'))).toBe(ms('2026-12-09T22:00:00+07:00'));
+    expect(ackWindowStart(ms('2026-12-10T05:59:00+07:00'))).toBe(ms('2026-12-09T22:00:00+07:00'));
+    expect(ackWindowStart(ms('2026-12-10T06:00:00+07:00'))).toBe(ms('2026-12-10T06:00:00+07:00'));
+    expect(ackWindowStart(ms('2026-12-10T13:59:00+07:00'))).toBe(ms('2026-12-10T06:00:00+07:00'));
+  });
+
+  it('needs ack until acked in the current window, then again when the next window opens; closed never', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'Disk 90%', ticket_id: '', raised_by: 'Haidar' });
+    const item = db.items[0];
+    expect(needsAck(item, ms('2026-12-09T10:00:00+07:00'))).toBe(true); // never acked
+    vi.setSystemTime(ms('2026-12-09T14:20:00+07:00'));
+    const before = item.last_activity_at;
+    ackItem(db, id, 'Raihan');
+    expect(item).toMatchObject({ acked_at: '2026-12-09T14:20:00+07:00', acked_by: 'Raihan', last_activity_at: before });
+    expect(notesOf(db, id)).toHaveLength(1); // no timeline entry
+    expect(needsAck(item, ms('2026-12-09T14:25:00+07:00'))).toBe(false);
+    expect(needsAck(item, ms('2026-12-09T21:00:00+07:00'))).toBe(false); // still covers the rest of this window
+    expect(needsAck(item, ms('2026-12-09T22:00:00+07:00'))).toBe(true); // next window opened
+    closeItem(db, id, 'Raihan');
+    expect(needsAck(item, ms('2026-12-09T22:00:00+07:00'))).toBe(false);
   });
 });

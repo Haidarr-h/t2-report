@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../context';
-import { addNote, closeItem, deleteNote, editItem, editNote, reopenItem, resumeItem, setPending } from '../lib/ops';
-import { followUp, notesOf } from '../lib/selectors';
+import { ackItem, addNote, closeItem, deleteNote, editItem, editNote, reopenItem, resumeItem, setPending } from '../lib/ops';
+import { followUp, needsAck, notesOf } from '../lib/selectors';
 import { ago, fmtDate, fmtWib, todayWib } from '../lib/shift';
 import type { Note } from '../lib/types';
 import { IconPencil, IconTrash } from './Icons';
@@ -33,6 +33,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
   const pending = item.status === 'pending';
   const needName = !by.trim();
   const fu = followUp(item, now);
+  const ack = needsAck(item, now);
 
   /** Run a change; `label` marks which button shows the spinner while it saves. */
   const run = async (fn: Parameters<typeof mutate>[0], msg: string, label = 'other') => {
@@ -134,6 +135,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                   )}
                   {fu === 'remind' && <span className="badge stale">Remind date reached</span>}
                   {fu === 'stale' && <span className="badge stale">No update &gt;48h</span>}
+                  {ack && <span className="badge stale">Needs ack</span>}
                   <span className="muted small">
                     {item.raised_by ? `Raised by ${item.raised_by}, ` : 'Created '}
                     {fmtWib(item.created_at)} · last update {ago(item.last_activity_at, now)}
@@ -161,6 +163,26 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
             </button>
           </div>
         </div>
+
+        {!closed && (
+          <div className={`ack-box ${ack ? 'due' : ''}`}>
+            <div className="grow">
+              <div className="pending-label">Mailbox check</div>
+              <div className="muted small">
+                {item.acked_at ? `Last acked by ${item.acked_by || 'unknown'}, ${fmtWib(item.acked_at)}` : 'Never acked'}
+                {ack ? '. Recheck the emails, then press Ack.' : '. Nothing to do until the next ack window.'}
+              </div>
+            </div>
+            <button
+              className={ack ? 'primary small' : 'ghost small'}
+              disabled={!ack || needName || saving}
+              title={needName ? 'Sign in first' : 'I rechecked the emails: nothing is waiting for an answer'}
+              onClick={() => run((x) => ackItem(x, id, by.trim()), 'Acked', 'ack')}
+            >
+              {busy('ack', ack ? 'Ack' : 'Acked', 'Saving…')}
+            </button>
+          </div>
+        )}
 
         {pending && !pendingForm && (
           <div className="pending-box">
