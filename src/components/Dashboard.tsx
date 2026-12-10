@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useApp } from '../context';
-import { followUp, isStale, needsAck } from '../lib/selectors';
-import { ackWindowStart, ago, fmtShortDate, fmtWib, shiftAt, todayWib, wibIso } from '../lib/shift';
+import { closedIn, followUp, isStale, needsAck } from '../lib/selectors';
+import { ackWindowStart, ago, fmtRemind, fmtWib, shiftAt, todayWib, wibIso } from '../lib/shift';
 import AckAllButton from './AckAll';
 import Avatar from './Avatar';
 import { IconAlert, IconArrowUpRight, IconCheckCircle, IconClock, IconLayers, IconMessage, IconNote } from './Icons';
@@ -13,8 +13,7 @@ function greeting(now: number): string {
   const h = new Date(now + OFF).getUTCHours();
   if (h < 11) return 'Good morning';
   if (h < 15) return 'Good afternoon';
-  if (h < 18) return 'Good evening';
-  return 'Good night';
+  return 'Good evening';
 }
 
 function longDate(now: number): string {
@@ -51,7 +50,6 @@ function Stat({ icon, tone, value, label, hint, flag, href }: StatProps) {
 export default function Dashboard() {
   const { db, now, me, openIssue } = useApp();
   const today = todayWib(now);
-  const month = today.slice(0, 7);
   const shift = shiftAt(now);
 
   const open = db.items.filter((i) => i.status === 'open');
@@ -60,7 +58,7 @@ export default function Dashboard() {
   const stale = db.items.filter((i) => isStale(i, now)).sort((a, b) => a.last_activity_at.localeCompare(b.last_activity_at));
   const toAck = db.items.filter((i) => needsAck(i, now)).sort((a, b) => a.acked_at.localeCompare(b.acked_at));
   const ackSince = fmtWib(wibIso(ackWindowStart(now))).slice(6);
-  const closedMonth = db.items.filter((i) => i.status === 'closed' && i.closed_at.startsWith(month)).length;
+  const closedMonth = db.items.filter((i) => closedIn(i, 'this-month', now)).length;
   const newToday = db.items.filter((i) => i.created_at.startsWith(today)).length;
 
   const [showAll, setShowAll] = useState(false);
@@ -109,7 +107,7 @@ export default function Dashboard() {
           hint={remindToday ? `${remindToday} to remind today` : 'Waiting on another team'}
           href="#work-items/pending"
         />
-        <Stat icon={<IconCheckCircle />} tone="green" value={closedMonth} label="Closed this month" hint="Resolved and closed" href="#work-items/closed" />
+        <Stat icon={<IconCheckCircle />} tone="green" value={closedMonth} label="Closed this month" hint="Resolved and closed" href="#work-items/closed/this-month" />
       </div>
 
       <div className="panels">
@@ -187,7 +185,7 @@ export default function Dashboard() {
                       {i.ticket_id && <span className="ticket-chip">{i.ticket_id}</span>}
                     </span>
                     <span className="fu-age">
-                      {followUp(i, now) === 'remind' ? `Remind ${fmtShortDate(i.remind_at)}` : ago(i.last_activity_at, now)}
+                      {followUp(i, now) === 'remind' ? `Remind ${fmtRemind(i.remind_at, i.remind_time)}` : ago(i.last_activity_at, now)}
                     </span>
                   </button>
                 </li>

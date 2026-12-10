@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../context';
-import { followUp, isStale, lastUpdate, needsAck } from '../lib/selectors';
-import { ago, fmtShortDate, fmtWib } from '../lib/shift';
+import { closedIn, followUp, isStale, lastUpdate, needsAck, type Period } from '../lib/selectors';
+import { ago, fmtRemind, fmtWib } from '../lib/shift';
 import type { Item } from '../lib/types';
 import AckAllButton from './AckAll';
 import Avatar from './Avatar';
@@ -19,8 +19,26 @@ const VIEWS: { id: View; label: string }[] = [
   { id: 'all', label: 'All' },
 ];
 
-export default function WorkItems({ view }: { view: View }) {
+interface Props {
+  view: View;
+  /** Closed tab only: which month. */
+  period: Period;
+  /** Arrived by typing in the top search box: continue typing in the one here. */
+  focusSearch: boolean;
+  onSearchFocused: () => void;
+}
+
+export default function WorkItems({ view, period, focusSearch, onSearchFocused }: Props) {
   const { db, now, me, q, setQ, openIssue } = useApp();
+  const search = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!focusSearch || !search.current) return;
+    const el = search.current;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    onSearchFocused();
+  }, [focusSearch, onSearchFocused]);
 
   const match: Record<View, (i: Item) => boolean> = {
     open: (i) => i.status === 'open',
@@ -36,10 +54,11 @@ export default function WorkItems({ view }: { view: View }) {
     const needle = q.trim().toLowerCase();
     return db.items
       .filter(match[view])
+      .filter((i) => view !== 'closed' || closedIn(i, period, now))
       .filter((i) => !needle || `${i.ticket_id} ${i.subject} ${i.raised_by}`.toLowerCase().includes(needle))
       .sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db.items, view, q, now, me]);
+  }, [db.items, view, period, q, now, me]);
 
   return (
     <div>
@@ -60,13 +79,28 @@ export default function WorkItems({ view }: { view: View }) {
         <div className="filter-row">
           <label className="search-field">
             <IconSearch size={16} />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ticket, subject, raised by…" />
+            <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ticket, subject, raised by…" />
             {q && (
               <button className="icon-btn" onClick={() => setQ('')} aria-label="Clear search">
                 <IconX size={14} />
               </button>
             )}
           </label>
+          {view === 'closed' && (
+            <label className="inline period-filter">
+              Closed
+              <select
+                value={period}
+                onChange={(e) => {
+                  location.hash = `work-items/closed/${e.target.value}`;
+                }}
+              >
+                <option value="this-month">This month</option>
+                <option value="last-month">Last month</option>
+                <option value="all">All time</option>
+              </select>
+            </label>
+          )}
           <span className="muted small">{list.length} item(s)</span>
           {view === 'ack' && (
             <>
@@ -134,7 +168,7 @@ export default function WorkItems({ view }: { view: View }) {
                         {i.status === 'pending' && (
                           <div className="cell-sub" title={i.pending_reason}>
                             {i.pending_reason}
-                            {i.remind_at && ` · ${fmtShortDate(i.remind_at)}`}
+                            {i.remind_at && ` · ${fmtRemind(i.remind_at, i.remind_time)}`}
                           </div>
                         )}
                       </td>

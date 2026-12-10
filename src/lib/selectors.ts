@@ -5,16 +5,17 @@ export type FollowUp = 'remind' | 'stale';
 
 /**
  * Why an issue needs a follow-up now, or null.
- * - Pending with a remind date: nothing before that date. On or after it, flagged ('remind') until someone
- *   adds an update on or after that date; from then on the normal 48h rule applies again.
+ * - Pending with a remind date (and optional time): nothing before that moment. From then on, flagged ('remind')
+ *   until someone adds an update; after that the normal 48h rule applies again.
  * - Pending marked "no follow-up" (takedown): otherwise never flagged.
  * - Open, or other pending issues: no update for more than 48h ('stale').
  */
 export function followUp(i: Item, now = Date.now()): FollowUp | null {
   if (i.status === 'closed' || !i.last_activity_at) return null;
   if (i.status === 'pending' && i.remind_at) {
-    if (todayWib(now) < i.remind_at) return null;
-    if (todayWib(Date.parse(i.last_activity_at)) < i.remind_at) return 'remind';
+    const due = Date.parse(`${i.remind_at}T${(i.remind_time || '00:00').padStart(5, '0')}:00+07:00`);
+    if (now < due) return null;
+    if (Date.parse(i.last_activity_at) < due) return 'remind';
   }
   if (i.status === 'pending' && i.follow_up === 'none') return null;
   return hoursSince(i.last_activity_at, now) > STALE_HOURS ? 'stale' : null;
@@ -40,5 +41,19 @@ export function lastUpdate(db: DB, itemId: string): Note | undefined {
   return notesOf(db, itemId).filter((n) => n.kind !== 'system').at(-1);
 }
 
-/** A deployment is closed once it has a result, or its execution date has passed (WIB). */
-export const isDeployClosed = (d: Deploy, now = Date.now()) => !!d.outcome || (!!d.exec_date && d.exec_date < todayWib(now));
+/** A deployment is closed only once it has a result. */
+export const isDeployClosed = (d: Deploy) => !!d.outcome;
+
+/** Its execution date has passed (WIB) but nobody recorded how it went. */
+export const needsResult = (d: Deploy, now = Date.now()) => !d.outcome && !!d.exec_date && d.exec_date < todayWib(now);
+
+export type Period = 'all' | 'this-month' | 'last-month';
+
+/** Closed in that calendar month (WIB). */
+export function closedIn(i: Item, period: Period, now = Date.now()): boolean {
+  if (i.status !== 'closed') return false;
+  if (period === 'all') return true;
+  const thisMonth = todayWib(now).slice(0, 7);
+  const dayBefore = Date.parse(thisMonth + '-01T00:00:00+07:00') - 1;
+  return i.closed_at.startsWith(period === 'this-month' ? thisMonth : todayWib(dayBefore).slice(0, 7));
+}

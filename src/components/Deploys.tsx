@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../context';
-import { isDeployClosed } from '../lib/selectors';
+import { isDeployClosed, needsResult } from '../lib/selectors';
 import { fmtDate, todayWib } from '../lib/shift';
 import type { Deploy } from '../lib/types';
 import DeployDialog from './DeployDialog';
@@ -19,21 +19,21 @@ function relDay(date: string, today: string): string {
   return days > 0 ? `in ${days} days` : `${-days} days ago`;
 }
 
-/** Support deployments: info arrives in shift 1, goes to shift 2, shift 3 executes. Open until the date has passed or a result is set. */
+/** Support deployments: info arrives in shift 1, goes to shift 2, shift 3 executes. Open until a result is recorded. */
 export default function Deploys() {
   const { db, now } = useApp();
   const [tab, setTab] = useState<Tab>('open');
   const [editing, setEditing] = useState<string | null>(null); // deploy id, or 'new'
   const today = todayWib(now);
 
-  const open = db.deploys.filter((d) => !isDeployClosed(d, now)).sort((a, b) => a.exec_date.localeCompare(b.exec_date) || a.created_at.localeCompare(b.created_at));
-  const closed = db.deploys.filter((d) => isDeployClosed(d, now)).sort((a, b) => b.exec_date.localeCompare(a.exec_date) || b.created_at.localeCompare(a.created_at));
+  const open = db.deploys.filter((d) => !isDeployClosed(d)).sort((a, b) => a.exec_date.localeCompare(b.exec_date) || a.created_at.localeCompare(b.created_at));
+  const closed = db.deploys.filter((d) => isDeployClosed(d)).sort((a, b) => b.exec_date.localeCompare(a.exec_date) || b.created_at.localeCompare(a.created_at));
   const list = tab === 'open' ? open : closed;
 
   const status = (d: Deploy) =>
     d.outcome ? (
       <span className={`status ${d.outcome === 'canceled' ? 's-closed' : 's-ok'}`}>{OUTCOME_LABEL[d.outcome] ?? d.outcome}</span>
-    ) : isDeployClosed(d, now) ? (
+    ) : needsResult(d, now) ? (
       <span className="status s-stale">Needs result</span>
     ) : (
       <span className="status s-open">Scheduled</span>
@@ -43,7 +43,7 @@ export default function Deploys() {
     <div>
       <div className="eyebrow">Handover</div>
       <h1 className="hero">Support deploy</h1>
-      <p className="lede">Deployments to execute: shift 1 collects the info, shift 2 passes it on, shift 3 executes. After the date passes, record how it went.</p>
+      <p className="lede">Deployments to execute: shift 1 collects the info, shift 2 passes it on, shift 3 executes. It stays open until you record how it went.</p>
 
       <div className="table-card">
         <div className="tabs-row">

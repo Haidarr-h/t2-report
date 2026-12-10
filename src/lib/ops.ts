@@ -24,8 +24,19 @@ export function addNote(db: DB, itemId: string, n: { author: string; body: strin
   const item = db.items.find((i) => i.id === itemId);
   if (item) {
     item.updated_at = now;
-    item.last_activity_at = now;
+    // Only written updates count as follow-up; automatic entries (edits, status changes) don't.
+    if (n.kind !== 'system') item.last_activity_at = now;
   }
+}
+
+/** Newest written update, or the creation time when there is none. */
+function lastWritten(db: DB, item: Item): string {
+  return db.notes
+    .filter((n) => n.item_id === item.id && n.kind !== 'system' && n.date_precision !== 'unknown')
+    .map((n) => n.created_at)
+    .concat(item.created_at)
+    .sort()
+    .at(-1)!;
 }
 
 export function createItem(db: DB, input: { subject: string; ticket_id: string; raised_by: string }): string {
@@ -44,6 +55,7 @@ export function createItem(db: DB, input: { subject: string; ticket_id: string; 
     closed_by: '',
     pending_reason: '',
     remind_at: '',
+    remind_time: '',
     follow_up: '',
     acked_at: '',
     acked_by: '',
@@ -70,23 +82,27 @@ export function editItem(db: DB, id: string, patch: Pick<Item, 'subject' | 'tick
 /**
  * Mark an issue as pending: it waits on someone outside T2 (app owner, infra, vendor, a deployment).
  * Also used to change the reason or remind date of an issue that is already pending.
- * `remind_at` (YYYY-MM-DD, optional) is the day it needs a follow-up again.
+ * `remind_at` (YYYY-MM-DD, optional) is the day it needs a follow-up again, `remind_time` (HH:mm, optional) the time.
  * `quiet` = never flag it after 48h without an update (takedown); a remind date still flags it.
  */
-export function setPending(db: DB, id: string, p: { reason: string; remind_at: string; quiet?: boolean }, author: string): void {
+export function setPending(db: DB, id: string, p: { reason: string; remind_at: string; remind_time?: string; quiet?: boolean }, author: string): void {
   const item = db.items.find((i) => i.id === id);
   const reason = p.reason.trim();
   if (!item || item.status === 'closed' || !reason) return;
   const remind = p.remind_at.trim();
+  const time = remind ? (p.remind_time ?? '').trim() : '';
   const fu = p.quiet ? 'none' : '';
-  if (item.status === 'pending' && item.pending_reason === reason && item.remind_at === remind && item.follow_up === fu) return;
+  if (item.status === 'pending' && item.pending_reason === reason && item.remind_at === remind && item.remind_time === time && item.follow_up === fu) return;
   const verb = item.status === 'pending' ? 'Pending updated' : 'Set to pending';
   item.status = 'pending';
   item.pending_reason = reason;
   item.remind_at = remind;
+  item.remind_time = time;
   item.follow_up = fu;
-  const extra = [remind && `remind ${fmtDate(remind)}`, fu && 'no follow-up'].filter(Boolean).join(', ');
+  const extra = [remind && `remind ${fmtDate(remind)}${time && ` ${time}`}`, fu && 'no follow-up'].filter(Boolean).join(', ');
   addNote(db, id, { author, kind: 'system', body: `${verb}: ${reason}${extra ? ` · ${extra}` : ''}` });
+  // Without a remind date the 48h starts now. With one, only a written update on/after that date clears the reminder.
+  item.last_activity_at = remind ? lastWritten(db, item) : item.updated_at;
 }
 
 /** Pending → open again (the blocker is cleared and T2 is working on it). */
@@ -96,8 +112,10 @@ export function resumeItem(db: DB, id: string, author: string): void {
   item.status = 'open';
   item.pending_reason = '';
   item.remind_at = '';
+  item.remind_time = '';
   item.follow_up = '';
   addNote(db, id, { author, kind: 'system', body: 'Back to open' });
+  item.last_activity_at = lastWritten(db, item);
 }
 
 /** Close the ticket (done). Works from open or pending. */
@@ -109,8 +127,10 @@ export function closeItem(db: DB, id: string, author: string): void {
   item.closed_by = author;
   item.pending_reason = '';
   item.remind_at = '';
+  item.remind_time = '';
   item.follow_up = '';
   addNote(db, id, { author, kind: 'system', body: 'Issue closed' });
+  item.last_activity_at = item.closed_at;
 }
 
 export function reopenItem(db: DB, id: string, author: string): void {
@@ -120,6 +140,7 @@ export function reopenItem(db: DB, id: string, author: string): void {
   item.closed_at = '';
   item.closed_by = '';
   addNote(db, id, { author, kind: 'system', body: 'Issue reopened' });
+  item.last_activity_at = lastWritten(db, item);
 }
 
 /**
@@ -148,10 +169,12 @@ export function deleteNote(db: DB, noteId: string): void {
   const [note] = db.notes.splice(idx, 1);
   const item = db.items.find((i) => i.id === note.item_id);
   if (!item) return;
-  const dates = db.notes
-    .filter((n) => n.item_id === item.id && n.date_precision !== 'unknown')
-    .map((n) => n.created_at)
-    .concat(item.created_at);
+  const dates = [lastWritten(db, item)];
+  if (item.status === 'closed') dates.push(item.closed_at);
+  if (item.status === 'pending' && !item.remind_at)
+    dates.push(
+      ...db.notes.filter((n) => n.item_id === item.id && n.kind === 'system' && /^(Set to pending|Pending updated):/.test(n.body)).map((n) => n.created_at),
+    );
   item.last_activity_at = dates.sort().at(-1)!;
   item.updated_at = wibIso();
 }

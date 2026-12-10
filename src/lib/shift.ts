@@ -35,6 +35,13 @@ export function shiftAt(ms = Date.now()): ShiftInfo {
   };
 }
 
+/** The most recent time shift `no` started, up to `ms` (may be the current shift). */
+export function latestShift(no: ShiftNo, ms = Date.now()): ShiftInfo {
+  let s = shiftAt(ms);
+  while (s.no !== no) s = shiftAt(s.startMs - 1);
+  return s;
+}
+
 /** Ack windows open 1h before each shift ends: 06:00, 14:00 and 22:00 WIB. Returns the latest start at or before `ms`. */
 export function ackWindowStart(ms = Date.now()): number {
   const w = ms + OFF;
@@ -80,6 +87,9 @@ export function fmtShortDate(dateStr: string): string {
   const [, m, d] = dateStr.split('-');
   return `${d}/${m}`;
 }
+
+/** "10/12", or "10/12 14:00" when the reminder has a time. */
+export const fmtRemind = (date: string, time: string): string => [fmtShortDate(date), time].filter(Boolean).join(' ');
 
 export function fmtShiftRange(s: ShiftInfo): string {
   return `${parts(wibIso(s.startMs)).hm}–${parts(wibIso(s.endMs)).hm}`;

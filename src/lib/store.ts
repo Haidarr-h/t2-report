@@ -59,6 +59,12 @@ export class SheetsError extends Error {
   }
 }
 
+/**
+ * Put in the id column of a deleted row. The row stays, so row numbers never shift under someone who is saving
+ * at the same moment. It isn't left blank because Google's append would then treat it as the end of the table.
+ */
+const DELETED = '#deleted';
+
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/';
 
 type Table = keyof DB;
@@ -69,7 +75,7 @@ interface Loaded {
 }
 
 export function sheetsStore(spreadsheetId: string, getToken: () => string | null): Store {
-  let sheetIds: Record<string, number> | null = null;
+  let tabsReady = false;
 
   async function call<T = unknown>(path: string, init?: RequestInit): Promise<T> {
     const token = getToken();
@@ -93,26 +99,23 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
     return res.json() as Promise<T>;
   }
 
-  /** Make sure all tabs exist (with headers) and remember their numeric sheet ids. */
+  /** Make sure all tabs exist (with headers). */
   async function ensureTabs() {
-    if (sheetIds) return;
-    const meta = await call<{ sheets: { properties: { sheetId: number; title: string } }[] }>(
-      '?fields=sheets.properties(sheetId,title)',
-    );
-    const ids: Record<string, number> = Object.fromEntries(meta.sheets.map((s) => [s.properties.title, s.properties.sheetId]));
-    const missing = Object.values(TABLES).filter((t) => !(t.tab in ids));
+    if (tabsReady) return;
+    const meta = await call<{ sheets: { properties: { title: string } }[] }>('?fields=sheets.properties(title)');
+    const have = new Set(meta.sheets.map((s) => s.properties.title));
+    const missing = Object.values(TABLES).filter((t) => !have.has(t.tab));
     if (missing.length) {
-      const res = await call<{ replies: { addSheet: { properties: { sheetId: number; title: string } } }[] }>(':batchUpdate', {
+      await call(':batchUpdate', {
         method: 'POST',
         body: JSON.stringify({ requests: missing.map((t) => ({ addSheet: { properties: { title: t.tab, gridProperties: { frozenRowCount: 1 } } } })) }),
       });
-      for (const r of res.replies) ids[r.addSheet.properties.title] = r.addSheet.properties.sheetId;
       await call('/values:batchUpdate', {
         method: 'POST',
         body: JSON.stringify({ valueInputOption: 'RAW', data: missing.map((t) => ({ range: `${t.tab}!A1`, values: [t.cols] })) }),
       });
     }
-    sheetIds = ids;
+    tabsReady = true;
   }
 
   async function loadAll(): Promise<Loaded> {
@@ -135,7 +138,7 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
           const at = header[t].indexOf(c);
           o[c] = at >= 0 && r[at] != null ? String(r[at]) : '';
         }
-        if (!o.id) return; // blank / manually cleared row
+        if (!o.id || o.id === DELETED) return; // blank, manually cleared or deleted row
         rowOf[t].set(o.id, idx + 2);
         list.push(o);
       });
@@ -155,7 +158,6 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
       fn(db);
 
       const valueUpdates: { range: string; values: string[][] }[] = [];
-      const deletes: { sheetId: number; row: number }[] = [];
       const appends: { tab: string; values: string[][] }[] = [];
 
       for (const t of Object.keys(TABLES) as Table[]) {
@@ -170,22 +172,13 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
         const toRow = (r: object) => head.map((h) => String((r as Record<string, unknown>)[h] ?? ''));
         const d = diffRows(before[t] as unknown as { id: string }[], db[t] as unknown as { id: string }[], cols);
         for (const r of d.updates) valueUpdates.push({ range: `${tab}!A${rowOf[t].get(r.id)}`, values: [toRow(r)] });
-        for (const id of d.deletes) deletes.push({ sheetId: sheetIds![tab], row: rowOf[t].get(id)! });
+        for (const id of d.deletes) valueUpdates.push({ range: `${tab}!A${rowOf[t].get(id)}`, values: [toRow({ id: DELETED })] });
         if (d.appends.length) appends.push({ tab, values: d.appends.map(toRow) });
       }
 
-      // 1. edit rows in place, 2. delete rows bottom-up (so row numbers stay valid), 3. append new rows.
+      // 1. edit rows in place (a delete is an edit too), 2. append new rows.
       if (valueUpdates.length)
         await call('/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: valueUpdates }) });
-      if (deletes.length)
-        await call(':batchUpdate', {
-          method: 'POST',
-          body: JSON.stringify({
-            requests: deletes
-              .sort((a, b) => b.row - a.row)
-              .map((x) => ({ deleteDimension: { range: { sheetId: x.sheetId, dimension: 'ROWS', startIndex: x.row - 1, endIndex: x.row } } })),
-          }),
-        });
       for (const a of appends)
         await call(`/values/${encodeURIComponent(a.tab)}!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
           method: 'POST',

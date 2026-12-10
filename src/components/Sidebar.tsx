@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useApp } from '../context';
+import { notifySupported } from '../lib/notify';
 import { isDeployClosed } from '../lib/selectors';
 import type { ThemePref } from '../lib/theme';
 import Avatar from './Avatar';
@@ -18,12 +19,14 @@ interface Props {
   page: Page | 'import';
   theme: ThemePref;
   onTheme: (t: ThemePref) => void;
+  notify: boolean;
+  onNotify: (on: boolean) => void;
 }
 
-export default function Sidebar({ page, theme, onTheme }: Props) {
-  const { me, user, signOut, db, now } = useApp();
+export default function Sidebar({ page, theme, onTheme, notify, onNotify }: Props) {
+  const { me, user, signOut, db } = useApp();
   const open = db.items.filter((i) => i.status === 'open').length;
-  const deploys = db.deploys.filter((d) => !isDeployClosed(d, now)).length;
+  const deploys = db.deploys.filter((d) => !isDeployClosed(d)).length;
 
   return (
     <aside className="sidebar">
@@ -47,6 +50,18 @@ export default function Sidebar({ page, theme, onTheme }: Props) {
       </nav>
 
       <div className="sb-bottom">
+        {notifySupported && (
+          <div className="sb-appearance sb-notify" title="Browser notification when a reminder is due, while this app is open in a tab">
+            <span className="sb-section">Notifications</span>
+            <div className="theme-seg" role="radiogroup" aria-label="Notifications">
+              {[false, true].map((on) => (
+                <button key={String(on)} role="radio" aria-checked={notify === on} className={notify === on ? 'on' : ''} onClick={() => onNotify(on)}>
+                  {on ? 'On' : 'Off'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="sb-appearance">
           <span className="sb-section">Appearance</span>
           <div className="theme-seg" role="radiogroup" aria-label="Theme">
