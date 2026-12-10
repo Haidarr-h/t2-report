@@ -2,8 +2,8 @@
 
 import { needsAck } from './selectors';
 import { newId } from './storage';
-import { fmtDate, shiftAt, wibIso } from './shift';
-import { EXTRA_ID, type DB, type Item, type Note, type NoteKind } from './types';
+import { fmtDate, fmtShortDate, shiftAt, todayWib, wibIso } from './shift';
+import { EXTRA_ID, type DB, type Deploy, type Item, type Note, type NoteKind } from './types';
 
 export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
@@ -204,4 +204,49 @@ export function setExtra(db: DB, body: string, author: string): void {
   row.body = text;
   row.updated_at = wibIso();
   row.updated_by = author;
+}
+
+// ---------- Support deployments ----------
+
+export interface DeployInput {
+  ref: string;
+  email: string;
+  notes: string;
+  exec_date: string; // YYYY-MM-DD
+}
+
+/** Create a deployment (id = null) or update its details. Returns the id. */
+export function saveDeploy(db: DB, id: string | null, input: DeployInput, author: string): string {
+  const now = wibIso();
+  const fields = { ref: input.ref.trim(), email: input.email.trim(), notes: input.notes.replace(/\s+$/, ''), exec_date: input.exec_date };
+  const row = id ? db.deploys.find((d) => d.id === id) : undefined;
+  if (row) {
+    if (Object.entries(fields).every(([k, v]) => row[k as keyof typeof fields] === v)) return row.id;
+    Object.assign(row, fields, { updated_at: now });
+    return row.id;
+  }
+  const d: Deploy = { id: newId(), ...fields, outcome: '', outcome_note: '', outcome_at: '', outcome_by: '', created_at: now, created_by: author, updated_at: now };
+  db.deploys.push(d);
+  return d.id;
+}
+
+/** Record how the deployment went. Overwrites an earlier result. */
+export function setDeployOutcome(db: DB, id: string, outcome: 'success' | 'success_note' | 'canceled', note: string, author: string): void {
+  const d = db.deploys.find((x) => x.id === id);
+  if (!d) return;
+  const now = wibIso();
+  Object.assign(d, { outcome, outcome_note: note.trim(), outcome_at: now, outcome_by: author, updated_at: now });
+}
+
+/** Move to a new date: the result is cleared (so it's open again) and the move is added to the notes. */
+export function rescheduleDeploy(db: DB, id: string, newDate: string, note: string, author: string): void {
+  const d = db.deploys.find((x) => x.id === id);
+  if (!d || !newDate || newDate === d.exec_date) return;
+  const line = `${fmtShortDate(todayWib())} ${author}: Rescheduled ${fmtShortDate(d.exec_date)} -> ${fmtShortDate(newDate)}${note.trim() ? `, ${note.trim()}` : ''}`;
+  d.notes = d.notes ? `${d.notes}\n${line}` : line;
+  Object.assign(d, { exec_date: newDate, outcome: '', outcome_note: '', outcome_at: '', outcome_by: '', updated_at: wibIso() });
+}
+
+export function deleteDeploy(db: DB, id: string): void {
+  db.deploys = db.deploys.filter((d) => d.id !== id);
 }

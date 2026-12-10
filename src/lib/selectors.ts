@@ -1,5 +1,5 @@
 import { ackWindowStart, hoursSince, STALE_HOURS, todayWib } from './shift';
-import type { DB, Item, Note } from './types';
+import type { DB, Deploy, Item, Note } from './types';
 
 export type FollowUp = 'remind' | 'stale';
 
@@ -39,3 +39,6 @@ export function notesOf(db: DB, itemId: string): Note[] {
 export function lastUpdate(db: DB, itemId: string): Note | undefined {
   return notesOf(db, itemId).filter((n) => n.kind !== 'system').at(-1);
 }
+
+/** A deployment is closed once it has a result, or its execution date has passed (WIB). */
+export const isDeployClosed = (d: Deploy, now = Date.now()) => !!d.outcome || (!!d.exec_date && d.exec_date < todayWib(now));

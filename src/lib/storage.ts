@@ -27,7 +27,7 @@ export function browserBackend(): Backend {
 // ---- Load / mutate ----
 
 export function emptyDB(): DB {
-  return { items: [], notes: [], extras: [] };
+  return { items: [], notes: [], extras: [], deploys: [] };
 }
 
 type Raw = Record<string, string | null>;

@@ -138,3 +138,10 @@ export const IconNote = (p: P) => (
     <path d="M9 13h6M9 17h6" />
   </Svg>
 );
+export const IconDeploy = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 15V3" />
+    <path d="m7 8 5-5 5 5" />
+    <path d="M4 17v3h16v-3" />
+  </Svg>
+);

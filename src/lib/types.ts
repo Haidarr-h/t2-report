@@ -50,10 +50,30 @@ export interface Extra {
 
 export const EXTRA_ID = 'ho-extra';
 
+/** How a deployment went. '' = no result yet. (Rescheduling isn't a result: it moves the date and the item stays open.) */
+export type DeployOutcome = '' | 'success' | 'success_note' | 'canceled';
+
+/** A support deployment: info arrives in shift 1, is handed to shift 2, and shift 3 executes it. */
+export interface Deploy {
+  id: string;
+  ref: string; // CRQ / SR number
+  email: string; // related email (subject)
+  notes: string; // additional notes
+  exec_date: string; // YYYY-MM-DD (WIB)
+  outcome: string; // DeployOutcome
+  outcome_note: string;
+  outcome_at: string;
+  outcome_by: string;
+  created_at: string;
+  created_by: string;
+  updated_at: string;
+}
+
 export interface DB {
   items: Item[];
   notes: Note[];
   extras: Extra[];
+  deploys: Deploy[];
 }
 
 /** `file` = CSV file name (local mode / import), `tab` = Google Sheet tab name. */
@@ -72,5 +92,10 @@ export const TABLES: { [K in keyof DB]: { file: string; tab: string; cols: reado
     file: 'extras.csv',
     tab: 'extra_notes',
     cols: ['id', 'body', 'updated_at', 'updated_by'],
+  },
+  deploys: {
+    file: 'deploys.csv',
+    tab: 'deploys',
+    cols: ['id', 'ref', 'email', 'notes', 'exec_date', 'outcome', 'outcome_note', 'outcome_at', 'outcome_by', 'created_at', 'created_by', 'updated_at'],
   },
 };

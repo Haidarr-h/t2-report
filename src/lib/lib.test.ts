@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { ackAll, ackItem, addNote, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { diffRows } from './store';
-import { followUp, isStale, lastUpdate, needsAck, notesOf } from './selectors';
+import { followUp, isDeployClosed, isStale, lastUpdate, needsAck, notesOf } from './selectors';
 import { ackWindowStart, shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
 import { TABLES } from './types';
@@ -350,5 +350,56 @@ describe('ack', () => {
     expect(by(a).acked_by).toBe('Raihan');
     expect(by(b).acked_at).toBe('');
     expect(ackAll(db, 'Naufal')).toBe(0);
+  });
+});
+
+describe('support deploy', () => {
+  const ms = (iso: string) => Date.parse(iso);
+  const input = { ref: ' CRQ000000000001 ', email: 'Deploy checkout fix', notes: 'Shift 3 executes\n', exec_date: '2026-12-10' };
+
+  it('open until its date has passed or it has a result', () => {
+    const db = emptyDB();
+    vi.setSystemTime(ms('2026-12-09T14:00:00+07:00'));
+    const id = saveDeploy(db, null, input, 'Haidar');
+    const d = db.deploys[0];
+    expect(d).toMatchObject({ id, ref: 'CRQ000000000001', notes: 'Shift 3 executes', outcome: '', created_by: 'Haidar' });
+    expect(isDeployClosed(d, ms('2026-12-09T23:30:00+07:00'))).toBe(false);
+    expect(isDeployClosed(d, ms('2026-12-10T05:00:00+07:00'))).toBe(false); // still the execution date (S3 runs past midnight)
+    expect(isDeployClosed(d, ms('2026-12-11T00:00:00+07:00'))).toBe(true); // date passed
+    setDeployOutcome(db, id, 'success_note', ' Rolled back once, then ok ', 'Naufal');
+    expect(d).toMatchObject({ outcome: 'success_note', outcome_note: 'Rolled back once, then ok', outcome_by: 'Naufal' });
+    expect(isDeployClosed(d, ms('2026-12-09T15:00:00+07:00'))).toBe(true); // result set before the date
+  });
+
+  it('rescheduling moves the date, clears the result and logs it in the notes', () => {
+    const db = emptyDB();
+    vi.setSystemTime(ms('2026-12-10T08:00:00+07:00'));
+    const id = saveDeploy(db, null, input, 'Haidar');
+    setDeployOutcome(db, id, 'canceled', 'Not ready', 'Naufal');
+    rescheduleDeploy(db, id, '2026-12-14', 'Waiting approval', 'Raihan');
+    expect(db.deploys[0]).toMatchObject({ exec_date: '2026-12-14', outcome: '', outcome_note: '' });
+    expect(db.deploys[0].notes).toBe('Shift 3 executes\n10/12 Raihan: Rescheduled 10/12 -> 14/12, Waiting approval');
+    expect(isDeployClosed(db.deploys[0], Date.now())).toBe(false);
+    rescheduleDeploy(db, id, '2026-12-14', '', 'Raihan'); // same date: nothing happens
+    expect(db.deploys[0].notes.split('\n')).toHaveLength(2);
+    saveDeploy(db, id, { ...input, ref: 'SR123' }, 'Raihan');
+    expect(db.deploys[0].ref).toBe('SR123');
+    deleteDeploy(db, id);
+    expect(db.deploys).toHaveLength(0);
+  });
+
+  it('HO text lists only open deployments, soonest first', () => {
+    const db = emptyDB();
+    vi.setSystemTime(ms('2026-12-09T14:00:00+07:00'));
+    saveDeploy(db, null, { ref: 'CRQ2', email: 'Second', notes: 'bring rollback plan', exec_date: '2026-12-11' }, 'A');
+    saveDeploy(db, null, { ref: 'CRQ1', email: 'First', notes: '', exec_date: '2026-12-10' }, 'A');
+    const done = saveDeploy(db, null, { ref: 'CRQ0', email: 'Done', notes: '', exec_date: '2026-12-10' }, 'A');
+    setDeployOutcome(db, done, 'success', '', 'A');
+    saveDeploy(db, null, { ref: 'CRQ-1', email: 'Past', notes: '', exec_date: '2026-12-08' }, 'A');
+    const text = hoText(db, Date.now());
+    expect(text).toContain('Support Deployment :\n\n1. CRQ1 => 10/12\nTitle: First\n\n2. CRQ2 => 11/12\nTitle: Second\n> bring rollback plan\n');
+    expect(text).not.toContain('CRQ0');
+    expect(text).not.toContain('CRQ-1');
+    expect(hoText(emptyDB())).not.toContain('Support Deployment');
   });
 });

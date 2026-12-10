@@ -469,3 +469,11 @@ label.check input { width: auto; }
 
 .ack-box { display: flex; gap: 12px; align-items: center; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--border); border-left: 3px solid var(--border-strong); border-radius: 0 var(--radius) var(--radius) 0; background: var(--surface-2); }
 .ack-box.due { border-left-color: var(--accent); }
+
+/* ---------- Support deploy ---------- */
+.s-ok { color: var(--ok); background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.deploy-result { margin-top: 18px; padding: 12px 14px; border: 1px solid var(--border); border-left: 3px solid var(--violet); border-radius: 0 var(--radius) var(--radius) 0; background: var(--surface-2); }
+.result-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.result-btns button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+button.tab { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; box-shadow: none; }
+button.tab.on { border-bottom-color: var(--text); }

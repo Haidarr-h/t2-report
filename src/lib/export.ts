@@ -1,7 +1,7 @@
 // Shift handover export: the HO text (old copy-paste format) and the rows for the Excel file.
 // Pure functions so they can be unit-tested; the download itself lives in components/ExportDialog.tsx.
 
-import { notesOf } from './selectors';
+import { isDeployClosed, notesOf } from './selectors';
 import { fmtDate, fmtShortDate, fmtWib, nextShiftNo, shiftAt, todayWib } from './shift';
 import { EXTRA_ID, type DB, type Item, type Note } from './types';
 
@@ -49,6 +49,16 @@ export function hoText(db: DB, now = Date.now(), perItem = 3): string {
   out.push(...(pending.length ? textBlock(db, pending, perItem, true).flatMap((b) => [b, '']) : ['-', '']));
   out.push('HO :', '');
   out.push(...(open.length ? textBlock(db, open, perItem, false).flatMap((b) => [b, '']) : ['-', '']));
+  const deploys = db.deploys.filter((d) => !isDeployClosed(d, now)).sort((a, b) => a.exec_date.localeCompare(b.exec_date) || a.created_at.localeCompare(b.created_at));
+  if (deploys.length) {
+    out.push('Support Deployment :', '');
+    deploys.forEach((d, k) => {
+      const lines = [`${k + 1}. ${d.ref || '(no CRQ/SR)'} => ${fmtShortDate(d.exec_date)}`];
+      if (d.email) lines.push(`Title: ${d.email}`);
+      for (const l of d.notes.split('\n').filter((x) => x.trim())) lines.push(`> ${l.trim()}`);
+      out.push(lines.join('\n'), '');
+    });
+  }
   const extra = db.extras.find((e) => e.id === EXTRA_ID)?.body.trim();
   if (extra) out.push(extra);
   return out.join('\n').trimEnd() + '\n';

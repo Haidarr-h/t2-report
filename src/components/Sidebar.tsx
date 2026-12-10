@@ -1,14 +1,16 @@
 import type { ReactNode } from 'react';
 import { useApp } from '../context';
+import { isDeployClosed } from '../lib/selectors';
 import type { ThemePref } from '../lib/theme';
 import Avatar from './Avatar';
-import { IconDashboard, IconList, IconLogOut, IconMonitor, IconMoon, IconNote, IconSun } from './Icons';
+import { IconDashboard, IconDeploy, IconList, IconLogOut, IconMonitor, IconMoon, IconNote, IconSun } from './Icons';
 
-export type Page = 'dashboard' | 'work-items' | 'notes';
+export type Page = 'dashboard' | 'work-items' | 'deploys' | 'notes';
 
 export const PAGES: { id: Page; label: string; icon: ReactNode }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <IconDashboard /> },
   { id: 'work-items', label: 'Work items', icon: <IconList /> },
+  { id: 'deploys', label: 'Support deploy', icon: <IconDeploy /> },
   { id: 'notes', label: 'Notes', icon: <IconNote /> },
 ];
 
@@ -19,8 +21,9 @@ interface Props {
 }
 
 export default function Sidebar({ page, theme, onTheme }: Props) {
-  const { me, user, signOut, db } = useApp();
+  const { me, user, signOut, db, now } = useApp();
   const open = db.items.filter((i) => i.status === 'open').length;
+  const deploys = db.deploys.filter((d) => !isDeployClosed(d, now)).length;
 
   return (
     <aside className="sidebar">
@@ -38,6 +41,7 @@ export default function Sidebar({ page, theme, onTheme }: Props) {
             {p.icon}
             <span>{p.label}</span>
             {p.id === 'work-items' && open > 0 && <span className="sb-count">{open}</span>}
+            {p.id === 'deploys' && deploys > 0 && <span className="sb-count">{deploys}</span>}
           </a>
         ))}
       </nav>
