@@ -76,12 +76,12 @@ export default function WorkItems({ view }: { view: View }) {
             <table className="table">
               <thead>
                 <tr>
-                  <th>Ticket</th>
-                  <th>Subject</th>
-                  <th>Raised by</th>
-                  <th>Last update</th>
-                  <th>Status</th>
-                  <th aria-label="Open" />
+                  <th className="col-ticket">Ticket</th>
+                  <th className="col-subject">Subject</th>
+                  <th className="col-person">Raised by</th>
+                  <th className="col-when">Last update</th>
+                  <th className="col-status">Status</th>
+                  <th className="col-go" aria-label="Open" />
                 </tr>
               </thead>
               <tbody>
@@ -107,12 +107,14 @@ export default function WorkItems({ view }: { view: View }) {
                       </td>
                       <td className="col-when">
                         <div>{ago(i.last_activity_at, now)}</div>
-                        <div className="cell-sub mono">
-                          {fmtWib(i.last_activity_at, last?.date_precision)}
-                          {last && last.kind !== 'import' && last.author ? ` · ${last.author}` : ''}
-                        </div>
+                        <div className="cell-sub mono">{fmtWib(i.last_activity_at, last?.date_precision)}</div>
+                        {last && last.kind !== 'import' && last.author && (
+                          <div className="cell-sub" title={last.author}>
+                            {last.author}
+                          </div>
+                        )}
                       </td>
-                      <td>
+                      <td className="col-status">
                         {i.status === 'closed' ? (
                           <span className="status s-closed">Closed</span>
                         ) : fu ? (
