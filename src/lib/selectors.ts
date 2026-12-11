@@ -108,3 +108,18 @@ export function sameName(a: string, b: string): boolean {
 /** Everyone who appears in the schedule (for the picker), sorted. */
 export const rosterNames = (db: DB): string[] =>
   [...new Set(db.schedule.map((r) => r.name).filter((n) => n.toUpperCase() !== 'OFF'))].sort((a, b) => a.localeCompare(b));
+
+/**
+ * Shorten a name until `fits` says it is short enough: the last words become initials, from the end
+ * ("Muhammad Faishal Khalfani" → "Muhammad Faishal K." → "Muhammad F. K."). The first word always stays whole.
+ * `fits` is a character limit or a function (e.g. one that measures the real column width).
+ */
+export function shortName(name: string, fits: number | ((s: string) => boolean) = 20): string {
+  const ok = typeof fits === 'number' ? (s: string) => s.length <= fits : fits;
+  const words = name.trim().split(/\s+/);
+  for (let cut = words.length - 1; cut >= 1 && !ok(words.join(' ')); cut--) {
+    const w = words[cut];
+    words[cut] = /^[A-Za-z]/.test(w) ? w[0].toUpperCase() + '.' : w;
+  }
+  return words.join(' ');
+}

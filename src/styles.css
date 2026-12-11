@@ -519,7 +519,7 @@ button.tab.on { border-bottom-color: var(--text); }
 .schedule-table { min-width: 980px; }
 .schedule-table th:first-child { width: 150px; }
 .schedule-table td, .schedule-table th { vertical-align: top; }
-.schedule-table td > div { padding: 1px 0; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.schedule-table td > div { padding: 1px 0; font-size: 13px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* names are shortened (shortName); the full name is the tooltip */
 .schedule-table tbody tr { cursor: default; }
 .schedule-table tbody tr:hover { background: none; }
 .sch-today { background: var(--accent-soft); }
