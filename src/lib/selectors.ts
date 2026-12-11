@@ -57,3 +57,35 @@ export function closedIn(i: Item, period: Period, now = Date.now()): boolean {
   const dayBefore = Date.parse(thisMonth + '-01T00:00:00+07:00') - 1;
   return i.closed_at.startsWith(period === 'this-month' ? thisMonth : todayWib(dayBefore).slice(0, 7));
 }
+
+// ---------- Team schedule ----------
+
+export const ROTA_SHIFTS: { code: string; label: string; hours: string }[] = [
+  { code: 'S1', label: 'Shift 1', hours: '07:00–15:00' },
+  { code: 'S2', label: 'Shift 2', hours: '15:00–23:00' },
+  { code: 'S3', label: 'Shift 3', hours: '23:00–07:00' },
+  { code: 'CM', label: 'Change Management', hours: '09:00–18:00' },
+  { code: 'PM', label: 'Problem Management', hours: '09:00–18:00' },
+  { code: 'OFFICE', label: 'Office', hours: '09:00–18:00' },
+];
+
+/** Names working `shift` on `date` (sorted). "OFF" markers are not people. */
+export function peopleOn(db: DB, date: string, shift: string): string[] {
+  return db.schedule
+    .filter((r) => r.date === date && r.shift === shift && r.name.toUpperCase() !== 'OFF')
+    .map((r) => r.name)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+/** True when the sheet explicitly marks that shift as OFF that day (as opposed to simply having no data). */
+export const isOffDay = (db: DB, date: string, shift: string) => db.schedule.some((r) => r.date === date && r.shift === shift && r.name.toUpperCase() === 'OFF');
+
+/** The 7 dates (YYYY-MM-DD) of the Monday-based week containing `date`. */
+export function weekOf(date: string): string[] {
+  const d = new Date(date + 'T00:00:00Z');
+  const back = (d.getUTCDay() + 6) % 7;
+  return Array.from({ length: 7 }, (_, k) => new Date(d.getTime() + (k - back) * 86_400_000).toISOString().slice(0, 10));
+}
+
+/** Same person? Case, spacing and punctuation are ignored. */
+export const sameName = (a: string, b: string) => !!a && a.toLowerCase().replace(/[^a-z]/g, '') === b.toLowerCase().replace(/[^a-z]/g, '');

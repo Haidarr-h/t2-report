@@ -4,7 +4,7 @@ import { ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, s
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
-import { closedIn, followUp, isDeployClosed, isStale, lastUpdate, needsAck, needsResult, notesOf } from './selectors';
+import { closedIn, followUp, isDeployClosed, isOffDay, isStale, lastUpdate, needsAck, needsResult, notesOf, peopleOn, sameName, weekOf } from './selectors';
 import { ackWindowStart, shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
 import { TABLES, type DB } from './types';
@@ -550,5 +550,29 @@ describe('support deploy', () => {
     expect(text).toContain('Support Deployment :\n\n1. CRQ-1 => 08/12 (needs result)\nTitle: Past\n\n2. CRQ1 => 10/12\nTitle: First\n\n3. CRQ2 => 11/12\nTitle: Second\n> bring rollback plan\n');
     expect(text).not.toContain('CRQ0');
     expect(hoText(emptyDB())).not.toContain('Support Deployment');
+  });
+});
+
+describe('team schedule', () => {
+  const db = emptyDB();
+  db.schedule = [
+    { id: 'a', date: '2026-10-05', shift: 'S1', name: 'Zed' },
+    { id: 'b', date: '2026-10-05', shift: 'S1', name: 'Amy' },
+    { id: 'c', date: '2026-10-10', shift: 'S1', name: 'OFF' },
+  ];
+  it('lists people sorted, ignores OFF markers', () => {
+    expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy', 'Zed']);
+    expect(peopleOn(db, '2026-10-10', 'S1')).toEqual([]);
+    expect(isOffDay(db, '2026-10-10', 'S1')).toBe(true);
+    expect(isOffDay(db, '2026-10-11', 'S1')).toBe(false);
+  });
+  it('week is Monday to Sunday', () => {
+    expect(weekOf('2026-10-07')[0]).toBe('2026-10-05');
+    expect(weekOf('2026-10-11')[6]).toBe('2026-10-11');
+    expect(weekOf('2026-10-12')[0]).toBe('2026-10-12');
+  });
+  it('matches names loosely', () => {
+    expect(sameName('Naufal Husain Al- Thaariq', 'naufal husain al-thaariq')).toBe(true);
+    expect(sameName('', '')).toBe(false);
   });
 });

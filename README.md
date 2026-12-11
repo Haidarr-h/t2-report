@@ -6,11 +6,13 @@ A simple issue tracker for the T2 (L2 application / production support) team, to
 2. **Open an issue** to add an update to its timeline, edit the subject or ticket, set it **pending** (waiting on another team, with a reason and an optional "remind me at" date), or **close** it (and reopen it if needed).
 3. **Export HO** copies the handover text in the old format, or downloads it as Excel.
 
+**Team schedule** shows who is on which shift, week by week. It reads the `schedule` tab (columns `id`, `date`, `shift`, `name`), which you edit in the sheet.
+
 Every timeline entry records who wrote it, which shift (S1/S2/S3) and the time in WIB. Issues with no update for more than 48h are flagged, and pending issues are flagged again on their remind date.
 
 ## Data: a Google Sheet, with Google sign-in
 
-Everyone signs in with their **company Google account**. The app reads and writes the "T2 Report" Google Sheet (tabs `issues` and `timeline`) **as that person**:
+Everyone signs in with their **company Google account**. The app reads and writes the "T2 Report" Google Sheet (tabs `issues`, `timeline`, `extra_notes`, `deploys` and `schedule`) **as that person**:
 
 - Only people the sheet is shared with can see or change the data. Anyone else gets "no access".
 - There is no backend and no stored secret. The OAuth Client ID and Sheet ID are public identifiers, set in `.env` locally and as Netlify environment variables.
