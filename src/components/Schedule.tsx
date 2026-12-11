@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useApp } from '../context';
 import ScheduleDialog from './ScheduleDialog';
-import { generateNextWeek } from '../lib/ops';
+import { parseTable } from '../lib/csv';
+import { generateNextWeek, importSchedule } from '../lib/ops';
 import { isOffDay, peopleOn, ROTA_SHIFTS, sameName, weekOf } from '../lib/selectors';
 import { fmtDate, fmtShortDate, shiftAt, todayWib } from '../lib/shift';
 
@@ -40,6 +41,23 @@ export default function Schedule() {
     }
   };
 
+  /** Add rows from a CSV file (columns date, shift, name). Existing rows are kept as they are. */
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const rows = parseTable<{ date: string; shift: string; name: string }>(await file.text(), ['date', 'shift', 'name']);
+      if (!rows.length) return toast('No rows found in that file');
+      let res: ReturnType<typeof importSchedule> | null = null;
+      await mutate((d) => {
+        res = importSchedule(d, rows, me);
+      });
+      const r = res!;
+      toast(`${r.added} added, ${r.existing} already there${r.ignored ? `, ${r.ignored} skipped (not tracked)` : ''}${r.invalid ? `, ${r.invalid} invalid` : ''}`);
+    } catch {
+      /* the error banner already shows it */
+    }
+  };
+
   return (
     <div>
       <div className="eyebrow">Team</div>
@@ -65,6 +83,21 @@ export default function Schedule() {
               Generate next week
             </button>
           )}
+          {edit && (
+            <label className={`btn-like small ${saving ? 'disabled' : ''}`} title="CSV with columns date (YYYY-MM-DD), shift (S1, S2, S3, OFFICE) and name">
+              Import CSV
+              <input
+                type="file"
+                accept=".csv"
+                hidden
+                disabled={saving}
+                onChange={(e) => {
+                  importFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          )}
           <button className={edit ? 'primary small' : 'small'} onClick={() => setEdit(!edit)}>
             {edit ? 'Done' : 'Edit'}
           </button>
@@ -75,7 +108,7 @@ export default function Schedule() {
         </div>
 
         {!hasData && !edit ? (
-          <div className="panel-empty">No schedule yet. Press Edit and pick people for each shift, or paste rows into the sheet's “schedule” tab.</div>
+          <div className="panel-empty">No schedule yet. Press Edit, then pick people for each shift or use Import CSV.</div>
         ) : (
           <div className="table-wrap">
             <table className="table schedule-table">
