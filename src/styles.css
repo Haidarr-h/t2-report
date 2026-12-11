@@ -544,3 +544,4 @@ button.tab.on { border-bottom-color: var(--text); }
 .sch-name { flex: 1; min-width: 0; }
 .sch-tag { font-size: 12px; color: var(--muted); }
 .on-leave .sch-tag { color: var(--danger); font-weight: 700; }
+button.danger-text { color: var(--danger); }
