@@ -64,8 +64,6 @@ export const ROTA_SHIFTS: { code: string; label: string; hours: string }[] = [
   { code: 'S1', label: 'Shift 1', hours: '07:00–15:00' },
   { code: 'S2', label: 'Shift 2', hours: '15:00–23:00' },
   { code: 'S3', label: 'Shift 3', hours: '23:00–07:00' },
-  { code: 'CM', label: 'Change Management', hours: '09:00–18:00' },
-  { code: 'PM', label: 'Problem Management', hours: '09:00–18:00' },
   { code: 'OFFICE', label: 'Office', hours: '09:00–18:00' },
 ];
 
@@ -87,8 +85,15 @@ export function weekOf(date: string): string[] {
   return Array.from({ length: 7 }, (_, k) => new Date(d.getTime() + (k - back) * 86_400_000).toISOString().slice(0, 10));
 }
 
-/** Same person? Case, spacing and punctuation are ignored. */
-export const sameName = (a: string, b: string) => !!a && a.toLowerCase().replace(/[^a-z]/g, '') === b.toLowerCase().replace(/[^a-z]/g, '');
+/**
+ * Same person? Case and punctuation are ignored, and a shorter name matches a longer one when all its words are in it
+ * and it has at least two ("Muhammad Saputra" = "Muhammad Irsyad Rafi Saputra").
+ */
+export function sameName(a: string, b: string): boolean {
+  const words = (s: string) => s.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const [x, y] = [words(a), words(b)].sort((p, q) => p.length - q.length);
+  return x.length > 0 && (x.join('') === y.join('') || (x.length >= 2 && x.every((w) => y.includes(w))));
+}
 
 /** Everyone who appears in the schedule (for the picker), sorted. */
 export const rosterNames = (db: DB): string[] =>

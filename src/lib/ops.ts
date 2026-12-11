@@ -294,7 +294,7 @@ export function setShiftPeople(db: DB, date: string, shift: string, names: strin
 /**
  * Fill the week after the one containing `from` by the rotation: whoever is on S1 goes to S3, S3 to S2, S2 to S1
  * (Mon–Fri). The weekend follows the new week's teams: Saturday S2 and Sunday S1 are staffed, the other shifts are OFF.
- * Change Management and Problem Management are copied as they are. Replaces what the target week had.
+ * Replaces what the target week had.
  * Returns the Monday of the week it filled, or null when the source week has nobody on S1–S3 (nothing to rotate).
  */
 export function generateNextWeek(db: DB, from: string, author: string): string | null {
@@ -307,10 +307,6 @@ export function generateNextWeek(db: DB, from: string, author: string): string |
   const monday = (s: string) => plan.find(([d, sh]) => d === tgt[0] && sh === s)![2];
   plan.push([tgt[5], 'S2', monday('S2')], [tgt[5], 'S1', ['OFF']], [tgt[5], 'S3', ['OFF']]);
   plan.push([tgt[6], 'S1', monday('S1')], [tgt[6], 'S2', ['OFF']], [tgt[6], 'S3', ['OFF']]);
-  for (let i = 0; i < 7; i++) for (const s of ['CM', 'PM']) {
-    const names = peopleOn(db, src[i], s);
-    plan.push([tgt[i], s, names.length ? names : db.schedule.some((r) => r.date === src[i] && r.shift === s) ? ['OFF'] : []]);
-  }
   for (const [date, shift, names] of plan) setShiftPeople(db, date, shift, names, author);
   return tgt[0];
 }
