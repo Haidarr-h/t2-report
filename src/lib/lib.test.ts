@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { generateNextWeek, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
@@ -556,9 +556,9 @@ describe('support deploy', () => {
 describe('team schedule', () => {
   const db = emptyDB();
   db.schedule = [
-    { id: 'a', date: '2026-10-05', shift: 'S1', name: 'Zed' },
-    { id: 'b', date: '2026-10-05', shift: 'S1', name: 'Amy' },
-    { id: 'c', date: '2026-10-10', shift: 'S1', name: 'OFF' },
+    { id: 'a', date: '2026-10-05', shift: 'S1', name: 'Zed', updated_by: '', updated_at: '' },
+    { id: 'b', date: '2026-10-05', shift: 'S1', name: 'Amy', updated_by: '', updated_at: '' },
+    { id: 'c', date: '2026-10-10', shift: 'S1', name: 'OFF', updated_by: '', updated_at: '' },
   ];
   it('lists people sorted, ignores OFF markers', () => {
     expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy', 'Zed']);
@@ -574,5 +574,47 @@ describe('team schedule', () => {
   it('matches names loosely', () => {
     expect(sameName('Naufal Husain Al- Thaariq', 'naufal husain al-thaariq')).toBe(true);
     expect(sameName('', '')).toBe(false);
+  });
+});
+
+describe('schedule editing', () => {
+  it('replaces a shift, marks OFF, and clears', () => {
+    const db = emptyDB();
+    setShiftPeople(db, '2026-10-05', 'S1', ['Amy', ' Zed ', 'Amy'], 'Me');
+    expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy', 'Zed']);
+    expect(db.schedule[0]).toMatchObject({ id: '2026-10-05|S1|Amy', updated_by: 'Me' });
+    setShiftPeople(db, '2026-10-05', 'S1', ['Amy'], 'Me');
+    expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy']);
+    setShiftPeople(db, '2026-10-05', 'S1', ['off'], 'Me');
+    expect(isOffDay(db, '2026-10-05', 'S1')).toBe(true);
+    setShiftPeople(db, '2026-10-05', 'S1', [], 'Me');
+    expect(db.schedule).toHaveLength(0);
+  });
+
+  it('rotates S1 → S3 → S2 → S1 for the next week, weekend follows', () => {
+    const db = emptyDB();
+    for (let d = 5; d <= 9; d++) {
+      const date = `2026-10-0${d}`;
+      setShiftPeople(db, date, 'S1', ['A'], 'x');
+      setShiftPeople(db, date, 'S2', ['B'], 'x');
+      setShiftPeople(db, date, 'S3', ['C'], 'x');
+      setShiftPeople(db, date, 'CM', ['M'], 'x');
+    }
+    expect(generateNextWeek(db, '2026-10-07', 'Me')).toBe('2026-10-12');
+    expect(peopleOn(db, '2026-10-12', 'S3')).toEqual(['A']); // was S1
+    expect(peopleOn(db, '2026-10-12', 'S1')).toEqual(['B']); // was S2
+    expect(peopleOn(db, '2026-10-16', 'S2')).toEqual(['C']); // was S3
+    expect(peopleOn(db, '2026-10-17', 'S2')).toEqual(['C']); // Saturday: S2 team
+    expect(peopleOn(db, '2026-10-18', 'S1')).toEqual(['B']); // Sunday: S1 team
+    expect(isOffDay(db, '2026-10-17', 'S1')).toBe(true);
+    expect(peopleOn(db, '2026-10-14', 'CM')).toEqual(['M']);
+    // three weeks later everyone is back where they started
+    generateNextWeek(db, '2026-10-12', 'Me');
+    generateNextWeek(db, '2026-10-19', 'Me');
+    expect(peopleOn(db, '2026-10-26', 'S1')).toEqual(['A']);
+  });
+
+  it('does nothing when the source week is empty', () => {
+    expect(generateNextWeek(emptyDB(), '2026-10-07', 'Me')).toBeNull();
   });
 });

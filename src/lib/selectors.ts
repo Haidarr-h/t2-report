@@ -89,3 +89,7 @@ export function weekOf(date: string): string[] {
 
 /** Same person? Case, spacing and punctuation are ignored. */
 export const sameName = (a: string, b: string) => !!a && a.toLowerCase().replace(/[^a-z]/g, '') === b.toLowerCase().replace(/[^a-z]/g, '');
+
+/** Everyone who appears in the schedule (for the picker), sorted. */
+export const rosterNames = (db: DB): string[] =>
+  [...new Set(db.schedule.map((r) => r.name).filter((n) => n.toUpperCase() !== 'OFF'))].sort((a, b) => a.localeCompare(b));

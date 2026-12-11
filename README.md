@@ -6,7 +6,7 @@ A simple issue tracker for the T2 (L2 application / production support) team, to
 2. **Open an issue** to add an update to its timeline, edit the subject or ticket, set it **pending** (waiting on another team, with a reason and an optional "remind me at" date), or **close** it (and reopen it if needed).
 3. **Export HO** copies the handover text in the old format, or downloads it as Excel.
 
-**Team schedule** shows who is on which shift, week by week. It reads the `schedule` tab (columns `id`, `date`, `shift`, `name`), which you edit in the sheet.
+**Team schedule** shows who is on which shift, week by week. It reads the `schedule` tab (columns `id`, `date`, `shift`, `name`), which you edit in the app: **Edit** lets you pick people per shift, and **Generate next week** applies the weekly rotation S1 → S3 → S2 → S1.
 
 Every timeline entry records who wrote it, which shift (S1/S2/S3) and the time in WIB. Issues with no update for more than 48h are flagged, and pending issues are flagged again on their remind date.
 

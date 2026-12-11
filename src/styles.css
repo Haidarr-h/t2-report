@@ -520,3 +520,7 @@ button.tab.on { border-bottom-color: var(--text); }
 .schedule-table td > div { white-space: nowrap; }
 .sch-today { background: var(--accent-soft); }
 .sch-me { font-weight: 700; color: var(--accent); }
+.sch-edit { cursor: pointer; }
+.sch-edit:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sch-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; max-height: 260px; overflow-y: auto; }
+.sch-pick { white-space: nowrap; }
