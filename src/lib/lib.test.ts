@@ -574,6 +574,9 @@ describe('team schedule', () => {
   it('matches names loosely', () => {
     expect(sameName('Dewi Anggraini Al- Hakim', 'dewi anggraini al-hakim')).toBe(true);
     expect(sameName('', '')).toBe(false);
+    expect(sameName('Dewi Hakim', 'Dewi Anggraini Al- Hakim')).toBe(true);
+    expect(sameName('Dewi', 'Dewi Anggraini Al- Hakim')).toBe(false); // one word is too loose
+    expect(sameName('Dewi Putri', 'Dewi Anggraini Al- Hakim')).toBe(false);
   });
 });
 
@@ -598,7 +601,6 @@ describe('schedule editing', () => {
       setShiftPeople(db, date, 'S1', ['A'], 'x');
       setShiftPeople(db, date, 'S2', ['B'], 'x');
       setShiftPeople(db, date, 'S3', ['C'], 'x');
-      setShiftPeople(db, date, 'CM', ['M'], 'x');
     }
     expect(generateNextWeek(db, '2026-10-07', 'Me')).toBe('2026-10-12');
     expect(peopleOn(db, '2026-10-12', 'S3')).toEqual(['A']); // was S1
@@ -607,7 +609,6 @@ describe('schedule editing', () => {
     expect(peopleOn(db, '2026-10-17', 'S2')).toEqual(['C']); // Saturday: S2 team
     expect(peopleOn(db, '2026-10-18', 'S1')).toEqual(['B']); // Sunday: S1 team
     expect(isOffDay(db, '2026-10-17', 'S1')).toBe(true);
-    expect(peopleOn(db, '2026-10-14', 'CM')).toEqual(['M']);
     // three weeks later everyone is back where they started
     generateNextWeek(db, '2026-10-12', 'Me');
     generateNextWeek(db, '2026-10-19', 'Me');

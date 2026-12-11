@@ -75,7 +75,7 @@ export interface Deploy {
 export interface ShiftRow {
   id: string; // `${date}|${shift}|${name}`
   date: string; // YYYY-MM-DD (the date the shift starts on)
-  shift: string; // S1 | S2 | S3 | CM | PM | OFFICE
+  shift: string; // S1 | S2 | S3 | OFFICE
   name: string; // person's name, or "OFF" when nobody works that shift that day
   updated_by: string; // '' for rows imported from the planner
   updated_at: string;
