@@ -63,6 +63,21 @@ for (const [W, H] of SIZES)
     await p.click('button:text-is("Failed")');
     await check('deployment');
     await p.keyboard.press('Escape');
+    await go('schedule');
+    await p.click('button:text-is("Edit")');
+    await check('schedule-empty');
+    await p.locator('.schedule-table tbody tr').nth(1).locator('td').nth(1).click();
+    await p.fill('[list=sch-roster]', 'Muhammad Sample Personname');
+    await p.keyboard.press('Enter');
+    await p.locator('.sch-team input').check();
+    await check('schedule-shift');
+    await p.click('.modal button:text-is("Save")');
+    await p.waitForTimeout(400);
+    await check('schedule');
+    if (W < 700) {
+      const box = await p.evaluate(() => { const h = document.querySelector('.schedule-table th:nth-child(2)'), c = document.querySelector('.schedule-table tbody tr:nth-child(2) td:nth-child(2)'); return [h, c].map((e) => Math.round(e.getBoundingClientRect().left)); });
+      if (box[0] !== box[1]) fail(W + ' schedule: days not above their column', box.join());
+    }
     await go('notes');
     await check('notes');
     await p.click('button:has-text("Export HO")');

@@ -132,7 +132,7 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
     const q = tables.map((t) => `ranges=${encodeURIComponent(TABLES[t].tab)}`).join('&');
     const res = await call<{ valueRanges: { values?: string[][] }[] }>(`/values:batchGet?${q}&majorDimension=ROWS`);
 
-    const db = { items: [], notes: [], extras: [], deploys: [] } as unknown as DB;
+    const db = { items: [], notes: [], extras: [], deploys: [], schedule: [] } as unknown as DB;
     const header = {} as Loaded['header'];
     const rowOf = {} as Loaded['rowOf'];
     tables.forEach((t, i) => {

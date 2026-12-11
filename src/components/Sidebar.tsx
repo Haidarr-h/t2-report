@@ -4,14 +4,15 @@ import { notifySupported } from '../lib/notify';
 import { isDeployClosed } from '../lib/selectors';
 import type { ThemePref } from '../lib/theme';
 import Avatar from './Avatar';
-import { IconDashboard, IconDeploy, IconList, IconLogOut, IconMonitor, IconMoon, IconNote, IconSun } from './Icons';
+import { IconDashboard, IconDeploy, IconList, IconLogOut, IconMonitor, IconMoon, IconNote, IconSun, IconUsers } from './Icons';
 
-export type Page = 'dashboard' | 'work-items' | 'deploys' | 'notes';
+export type Page = 'dashboard' | 'work-items' | 'deploys' | 'schedule' | 'notes';
 
 export const PAGES: { id: Page; label: string; short?: string; icon: ReactNode }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <IconDashboard /> },
   { id: 'work-items', label: 'Work items', icon: <IconList /> },
   { id: 'deploys', label: 'Support deploy', short: 'Deploy', icon: <IconDeploy /> },
+  { id: 'schedule', label: 'Team schedule', short: 'Schedule', icon: <IconUsers /> },
   { id: 'notes', label: 'Notes', icon: <IconNote /> },
 ];
 
@@ -85,8 +86,19 @@ export default function Sidebar({ page, theme, onTheme, notify, onNotify }: Prop
           <div className="sb-user" title={user?.email}>
             {user?.picture ? <img className="avatar-img" src={user.picture} alt="" width={36} height={36} referrerPolicy="no-referrer" /> : <Avatar name={me} size={36} />}
             <div className="sb-user-text">
-              <div className="sb-user-name">{me}</div>
-              <div className="sb-user-role">{user?.email ?? 'Local demo'}</div>
+              <div className="sb-user-name" title={me}>
+                {me}
+              </div>
+              <div className="sb-user-role">
+                {user?.email ? (
+                  <>
+                    {user.email.split('@')[0]}
+                    <wbr />@{user.email.split('@').slice(1).join('@')}
+                  </>
+                ) : (
+                  'Local demo'
+                )}
+              </div>
             </div>
           </div>
           {user && (

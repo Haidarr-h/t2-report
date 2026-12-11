@@ -74,11 +74,23 @@ export interface Deploy {
   updated_at: string;
 }
 
+/** One person on one shift on one day. Edited on the Team schedule page (tab `schedule`). */
+export interface ShiftRow {
+  id: string; // `${date}|${shift}|${name}`
+  date: string; // YYYY-MM-DD (the date the shift starts on)
+  shift: string; // S1 | S2 | S3 | OFFICE
+  name: string; // person's name, or "OFF" when nobody works that shift that day
+  status: string; // '' = works that shift, 'leave' = in the team for that day but on vacation / leave (red in the Excel planner)
+  updated_by: string; // '' for rows imported from the planner
+  updated_at: string;
+}
+
 export interface DB {
   items: Item[];
   notes: Note[];
   extras: Extra[];
   deploys: Deploy[];
+  schedule: ShiftRow[];
 }
 
 /** `file` = CSV file name (local mode / import), `tab` = Google Sheet tab name. */
@@ -102,5 +114,10 @@ export const TABLES: { [K in keyof DB]: { file: string; tab: string; cols: reado
     file: 'deploys.csv',
     tab: 'deploys',
     cols: ['id', 'ref', 'email', 'notes', 'exec_date', 'outcome', 'outcome_note', 'outcome_at', 'outcome_by', 'created_at', 'created_by', 'updated_at'],
+  },
+  schedule: {
+    file: 'schedule.csv',
+    tab: 'schedule',
+    cols: ['id', 'date', 'shift', 'name', 'updated_by', 'updated_at', 'status'],
   },
 };

@@ -47,7 +47,7 @@
   --accent-hover: #6fa3f8;
   --accent-text: #84adff;
   --primary: #1a66e0;
-  --primary-hover: #2f78ea;
+  --primary-hover: #1758c7;
   --accent-soft: #172a4d;
   --accent-line: #2e4f8a;
   --danger: #f97066;
@@ -80,7 +80,7 @@
     --accent-hover: #6fa3f8;
     --accent-text: #84adff;
     --primary: #1a66e0;
-    --primary-hover: #2f78ea;
+    --primary-hover: #1758c7;
     --accent-soft: #172a4d;
     --accent-line: #2e4f8a;
     --danger: #f97066;
@@ -256,8 +256,8 @@ button.danger:hover:not(:disabled) { background: var(--danger-soft); }
 .signin-card p { margin: 0; }
 .big-logo { width: 52px; height: 52px; font-size: 20px; border-radius: 14px; }
 .google-btn { width: 100%; padding: 12px 16px; font-size: 15px; gap: 10px; margin-top: 8px; }
-.sb-user-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-user-role { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.sb-user-name { font-weight: 700; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.sb-user-role { font-size: 12px; color: var(--muted); overflow-wrap: break-word; } /* breaks before the @, not in the middle of the domain */
 
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar {
@@ -499,6 +499,35 @@ label.check input { width: auto; }
 button.tab { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; box-shadow: none; }
 button.tab.on { border-bottom-color: var(--text); }
 
+/* Team schedule */
+.schedule-table { min-width: 980px; }
+.schedule-table th:first-child { width: 150px; }
+.schedule-table td, .schedule-table th { vertical-align: top; }
+.schedule-table td > div { padding: 1px 0; font-size: 13px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* names are shortened (shortName); the full name is the tooltip */
+.schedule-table tbody tr { cursor: default; }
+.schedule-table tbody tr:hover { background: none; }
+.sch-today { background: var(--accent-soft); }
+.sch-edit { cursor: pointer; }
+.sch-edit:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* A file picker that looks like a small button */
+.btn-like { display: inline-flex; align-items: center; justify-content: center; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; padding: 5px 10px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; box-shadow: var(--shadow-sm); }
+.btn-like:hover { background: var(--surface-2); }
+.btn-like.disabled { opacity: 0.5; pointer-events: none; }
+
+/* Schedule: leave + popup list */
+.sch-leave { color: var(--danger); }
+.sch-team { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; max-height: 340px; overflow-y: auto; }
+.sch-team li { display: flex; align-items: center; gap: 6px; border-radius: 8px; padding: 2px 6px; }
+.sch-team li:hover { background: var(--surface-2); }
+.sch-team li.on-leave { background: var(--danger-soft); }
+.sch-line { flex-direction: row !important; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; font-weight: 500; }
+.sch-line input[type='checkbox'] { flex: none; width: 16px; height: 16px; margin: 0; padding: 0; }
+.sch-name { flex: 1; min-width: 0; }
+.sch-tag { font-size: 12px; color: var(--muted); }
+.on-leave .sch-tag { color: var(--text); font-weight: 700; }
+.filter-row:has(+ .table-wrap .schedule-table), .filter-row:has(+ .panel-empty) { flex-wrap: wrap; }
+button.danger-text { color: var(--danger); }
+
 /* ---------- Small additions ---------- */
 input[type='checkbox'] { accent-color: var(--primary); width: 16px; height: 16px; flex-shrink: 0; box-shadow: none; cursor: pointer; }
 .confirm-subject { font-weight: 600; overflow-wrap: anywhere; }
@@ -641,6 +670,14 @@ mark { background: var(--warn-soft); color: var(--warn); border-radius: 3px; fon
   .table tbody tr:last-child { border-bottom: none; }
   .table td { display: block; width: auto; padding: 0; border: none; }
   .table td.col-person, .table td.col-go { display: none; }
+  /* Except the schedule: it stays a table that scrolls sideways, with the shift names in view. */
+  .table.schedule-table { display: table; }
+  .schedule-table thead { display: table-header-group; }
+  .table.schedule-table tbody { display: table-row-group; }
+  .table.schedule-table tbody tr { display: table-row; }
+  .table.schedule-table td { display: table-cell; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .schedule-table th:first-child { width: 110px; }
+  .schedule-table tr > :first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
   .table td.col-ticket { grid-area: ticket; }
   .table td.col-subject { grid-area: subject; }
   .table td.col-status { grid-area: status; max-width: 46vw; text-align: right; }
@@ -688,6 +725,7 @@ mark { background: var(--warn-soft); color: var(--warn); border-radius: 3px; fon
 }
 @media (max-width: 350px) {
   .content, .topbar, .sidebar { padding-inline: 12px; }
+  .sb-link { font-size: 11px; }
   .stat-card { padding: 10px 8px; }
   .stat-card .flag { padding: 0 4px; font-size: 9.5px; }
   .topbar button.big svg { display: none; }
@@ -698,7 +736,7 @@ mark { background: var(--warn-soft); color: var(--warn); border-radius: 3px; fon
 /* Fingers need bigger targets than a mouse. */
 @media (pointer: coarse) {
   button, select, input:not([type='checkbox']) { min-height: 40px; }
-  .tl-edit, .icon-btn { min-width: 40px; }
+  .tl-edit, .icon-btn, .sch-team button { min-width: 40px; }
   .tl-head { min-height: 32px; }
   .tl-actions { margin-block: -6px; }
   .quick-updates button { min-height: 36px; }

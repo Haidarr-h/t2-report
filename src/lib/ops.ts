@@ -1,7 +1,8 @@
 // Pure mutations on a DB snapshot. Each is applied inside mutateDB (re-read → apply → write).
 
+import { parseTable } from './csv';
 import { ConflictError, mergeFields, SaveStopped } from './merge';
-import { needsAck } from './selectors';
+import { isOffDay, leaveOn, needsAck, peopleOn, weekOf } from './selectors';
 import { newId } from './storage';
 import { fmtDate, fmtShortDate, fmtWib, shiftAt, todayWib, wibIso } from './shift';
 import { EXTRA_ID, type DB, type Deploy, type DeployOutcome, type Item, type Note, type NoteKind } from './types';
@@ -363,4 +364,136 @@ export function deleteDeploy(db: DB, id: string, author: string): void {
 export function restoreDeploy(db: DB, id: string): void {
   const d = db.deploys.find((x) => x.id === id);
   if (d?.outcome === 'deleted') Object.assign(d, { outcome: '', outcome_note: '', outcome_at: '', outcome_by: '', updated_at: wibIso() });
+}
+
+// ---------- Team schedule ----------
+
+const addDays = (date: string, n: number) => new Date(Date.parse(date + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Weekly rotation of the shift teams: S1 → S3 → S2 → S1. */
+export const ROTATE_TO: Record<string, string> = { S1: 'S3', S3: 'S2', S2: 'S1' };
+
+/** Replace the team of `shift` on `date`; `leave` = those of them on leave. `['OFF']` marks the shift as off that day; `[]` clears it (no data). */
+export function setShiftPeople(db: DB, date: string, shift: string, names: string[], author: string, leave: string[] = []): void {
+  const clean = [...new Set(names.map((n) => n.trim().replace(/\s+/g, ' ')).filter(Boolean))];
+  const people = clean.filter((n) => n.toUpperCase() !== 'OFF');
+  const list = people.length ? people : clean.length ? ['OFF'] : [];
+  const at = wibIso();
+  const before = new Map(db.schedule.filter((r) => r.date === date && r.shift === shift).map((r) => [r.id, r]));
+  db.schedule = db.schedule.filter((r) => !(r.date === date && r.shift === shift));
+  for (const name of list) {
+    const id = `${date}|${shift}|${name}`;
+    const status = leave.includes(name) && name !== 'OFF' ? 'leave' : '';
+    const old = before.get(id);
+    // People who didn't change keep their row, with who added them.
+    db.schedule.push(old?.status === status ? old : { id, date, shift, name, status, updated_by: author, updated_at: at });
+  }
+}
+
+/** One shift on one day: who is in the team, who of them is on leave, or nobody (off). */
+export interface ShiftTeam {
+  team: string[];
+  leave: string[];
+  off: boolean;
+}
+
+export const shiftTeam = (db: DB, date: string, shift: string): ShiftTeam => ({ team: peopleOn(db, date, shift), leave: leaveOn(db, date, shift), off: isOffDay(db, date, shift) });
+
+const teamText = (t: ShiftTeam) => (t.off ? 'OFF' : t.team.map((p) => (t.leave.includes(p) ? `${p} (on leave)` : p)).join('\n'));
+
+/**
+ * Save one shift that was edited in a form. `base` = what the form started from. Changes to different people are
+ * both kept; the same person (or OFF against people) is a conflict.
+ */
+export function saveShift(db: DB, date: string, shift: string, base: ShiftTeam, mine: ShiftTeam, author: string): void {
+  const latest = shiftTeam(db, date, shift);
+  const all = [...new Set([base, mine, latest].flatMap((t) => t.team))];
+  const state = (t: ShiftTeam): Record<string, string> =>
+    Object.fromEntries([['OFF', t.off ? 'off' : ''], ...all.map((p) => [p, t.off || !t.team.includes(p) ? '' : t.leave.includes(p) ? 'leave' : 'on'])]);
+  const conflict = () => new ConflictError([{ field: 'team', label: 'This shift', mine: teamText(mine), theirs: teamText(latest) }]);
+  let merged: Record<string, string>;
+  try {
+    merged = mergeFields(state(base), state(mine), state(latest), Object.fromEntries(['OFF', ...all].map((p) => [p, p])));
+  } catch (e) {
+    throw e instanceof ConflictError ? conflict() : e;
+  }
+  const team = all.filter((p) => merged[p]);
+  if (merged.OFF && team.length) throw conflict();
+  setShiftPeople(db, date, shift, merged.OFF ? ['OFF'] : team, author, team.filter((p) => merged[p] === 'leave'));
+}
+
+/**
+ * Fill the week after the one containing `from` by the rotation: whoever is on S1 goes to S3, S3 to S2, S2 to S1
+ * (Mon–Fri). The weekend follows the new week's teams: Saturday S2 and Sunday S1 are staffed, the other shifts are OFF.
+ * Replaces what the target week had.
+ * Returns the Monday of the week it filled, or null when the source week has nobody on S1–S3 (nothing to rotate).
+ */
+export function generateNextWeek(db: DB, from: string, author: string): string | null {
+  const src = weekOf(from);
+  const shifts = ['S1', 'S2', 'S3'];
+  if (!src.slice(0, 5).some((d) => shifts.some((s) => peopleOn(db, d, s).length))) return null;
+  const tgt = src.map((d) => addDays(d, 7));
+  const plan: [string, string, string[]][] = [];
+  for (let i = 0; i < 5; i++) for (const s of shifts) plan.push([tgt[i], ROTATE_TO[s], peopleOn(db, src[i], s)]);
+  const monday = (s: string) => plan.find(([d, sh]) => d === tgt[0] && sh === s)![2];
+  plan.push([tgt[5], 'S2', monday('S2')], [tgt[5], 'S1', ['OFF']], [tgt[5], 'S3', ['OFF']]);
+  plan.push([tgt[6], 'S1', monday('S1')], [tgt[6], 'S2', ['OFF']], [tgt[6], 'S3', ['OFF']]);
+  for (const [date, shift, names] of plan) setShiftPeople(db, date, shift, names, author);
+  return tgt[0];
+}
+
+/** Read a schedule CSV file's text into rows for `importSchedule` (columns date, shift, name, optional status). */
+export const parseScheduleCsv = (text: string) => parseTable<{ date: string; shift: string; name: string; status: string }>(text, ['date', 'shift', 'name', 'status']);
+
+export interface ScheduleImport {
+  added: number;
+  existing: number; // already in the schedule, left as they are
+  updated: number; // already there, but the file marks them on leave
+  ignored: number; // shifts the app doesn't track (e.g. Change Management)
+  invalid: number; // bad date, unknown shift or no name
+}
+
+/**
+ * Add schedule rows from a CSV (columns date, shift, name; an id column is optional). Nothing is deleted or changed:
+ * rows already there are skipped, so importing the same file twice is harmless.
+ */
+export function importSchedule(db: DB, rows: { date?: string; shift?: string; name?: string; status?: string }[], author: string): ScheduleImport {
+  const res: ScheduleImport = { added: 0, existing: 0, updated: 0, ignored: 0, invalid: 0 };
+  const at = wibIso();
+  for (const r of rows) {
+    const date = (r.date ?? '').trim();
+    const shift = (r.shift ?? '').trim().toUpperCase();
+    const name = (r.name ?? '').trim().replace(/\s+/g, ' ');
+    if (shift === 'CM' || shift === 'PM') res.ignored++;
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || !['S1', 'S2', 'S3', 'OFFICE'].includes(shift) || !name) res.invalid++;
+    else {
+      const id = `${date}|${shift}|${name.toUpperCase() === 'OFF' ? 'OFF' : name}`;
+      const leave = (r.status ?? '').trim().toLowerCase() === 'leave';
+      const row = db.schedule.find((x) => x.id === id);
+      if (row) {
+        if (leave && row.status !== 'leave') {
+          row.status = 'leave';
+          res.updated++;
+        } else res.existing++;
+      } else {
+        db.schedule.push({ id, date, shift, name: name.toUpperCase() === 'OFF' ? 'OFF' : name, status: leave && name.toUpperCase() !== 'OFF' ? 'leave' : '', updated_by: author, updated_at: at });
+        res.added++;
+      }
+    }
+  }
+  return res;
+}
+
+/** Take a person out of the schedule from `fromDate` (YYYY-MM-DD) on. Earlier days stay as they were. Returns how many rows went. */
+export function removePerson(db: DB, name: string, fromDate: string): number {
+  const before = db.schedule.length;
+  db.schedule = db.schedule.filter((r) => !(r.name === name && r.date >= fromDate));
+  return before - db.schedule.length;
+}
+
+/** Delete the whole schedule (e.g. before importing a fresh CSV). Returns how many rows went. */
+export function clearSchedule(db: DB): number {
+  const n = db.schedule.length;
+  db.schedule = [];
+  return n;
 }

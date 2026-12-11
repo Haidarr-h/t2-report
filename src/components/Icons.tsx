@@ -145,3 +145,11 @@ export const IconDeploy = (p: P) => (
     <path d="M4 17v3h16v-3" />
   </Svg>
 );
+export const IconUsers = (p: P) => (
+  <Svg {...p}>
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2.5 20c.5-3.5 3-5.5 6.5-5.5s6 2 6.5 5.5" />
+    <path d="M16 4.7a3.5 3.5 0 0 1 0 6.6" />
+    <path d="M18 14.7c2 .7 3.3 2.4 3.5 5.3" />
+  </Svg>
+);

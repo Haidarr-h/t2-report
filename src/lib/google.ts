@@ -104,11 +104,38 @@ export async function signIn(sameAs?: string, pickAccount = false): Promise<Goog
     headers: { Authorization: `Bearer ${resp.access_token}` },
   }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('Could not read your Google profile.'))));
 
+  if (sameAs && !saved) throw new Error('Signed out.'); // signed out while the popup was open
   if (sameAs && String(info.email).toLowerCase() !== sameAs.toLowerCase()) throw new WrongAccount(`That was ${info.email}. Please sign in as ${sameAs}.`);
 
   const user: GoogleUser = { name: info.name || info.email, email: info.email, picture: info.picture ?? '' };
   write({ accessToken: resp.access_token, expiresAt: Date.now() + Number(resp.expires_in ?? 3600) * 1000, user });
   return user;
+}
+
+const RENEW_AHEAD_MS = 10 * 60_000;
+const RETRY_AFTER_MS = 5 * 60_000;
+let renewing: Promise<boolean> | null = null;
+let lastTry = 0;
+
+/**
+ * Get a fresh token shortly before the current one runs out: a returning user who already consented gets a popup that
+ * closes by itself. Only call this from a click, or the popup is blocked or interrupts someone's typing. Only the same
+ * account is accepted. Failures are silent: the "Sign in again" bar covers an expired token.
+ * Returns true when a renewal happened.
+ */
+export function renewSoon(now = Date.now()): Promise<boolean> {
+  if (!saved || !accessToken() || saved.expiresAt - now > RENEW_AHEAD_MS || now - lastTry < RETRY_AFTER_MS) return Promise.resolve(false);
+  return (renewing ??= (async () => {
+    lastTry = now;
+    try {
+      await signIn(saved!.user.email);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      renewing = null;
+    }
+  })());
 }
 
 export function signOut(): void {

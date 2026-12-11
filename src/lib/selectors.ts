@@ -77,3 +77,68 @@ export function closedIn(i: Item, period: Period, now = Date.now()): boolean {
   const dayBefore = Date.parse(thisMonth + '-01T00:00:00+07:00') - 1;
   return i.closed_at.startsWith(period === 'this-month' ? thisMonth : todayWib(dayBefore).slice(0, 7));
 }
+
+// ---------- Team schedule ----------
+
+export const ROTA_SHIFTS: { code: string; label: string; hours: string }[] = [
+  { code: 'OFFICE', label: 'Office', hours: '09:00–18:00' },
+  { code: 'S1', label: 'Shift 1', hours: '07:00–15:00' },
+  { code: 'S2', label: 'Shift 2', hours: '15:00–23:00' },
+  { code: 'S3', label: 'Shift 3', hours: '23:00–07:00' },
+];
+
+/** Names working `shift` on `date` (sorted). "OFF" markers are not people. */
+export function peopleOn(db: DB, date: string, shift: string): string[] {
+  const names = db.schedule.filter((r) => r.date === date && r.shift === shift && r.name.toUpperCase() !== 'OFF').map((r) => r.name);
+  return [...new Set(names)] // two people can add the same name at the same moment
+    .sort((a, b) => a.localeCompare(b));
+}
+
+/** Of those on the shift's team that day, who is on leave. */
+export const leaveOn = (db: DB, date: string, shift: string): string[] =>
+  db.schedule.filter((r) => r.date === date && r.shift === shift && r.status === 'leave').map((r) => r.name);
+
+/** Who actually works the shift: the team minus people on leave. */
+export const workingOn = (db: DB, date: string, shift: string): string[] => {
+  const off = new Set(leaveOn(db, date, shift));
+  return peopleOn(db, date, shift).filter((n) => !off.has(n));
+};
+
+/** True when the sheet explicitly marks that shift as OFF that day (as opposed to simply having no data). */
+export const isOffDay = (db: DB, date: string, shift: string) => db.schedule.some((r) => r.date === date && r.shift === shift && r.name.toUpperCase() === 'OFF');
+
+/** The 7 dates (YYYY-MM-DD) of the Monday-based week containing `date`. */
+export function weekOf(date: string): string[] {
+  const d = new Date(date + 'T00:00:00Z');
+  const back = (d.getUTCDay() + 6) % 7;
+  return Array.from({ length: 7 }, (_, k) => new Date(d.getTime() + (k - back) * 86_400_000).toISOString().slice(0, 10));
+}
+
+/**
+ * Same person? Case and punctuation are ignored, and a shorter name matches a longer one when all its words are in it
+ * and it has at least two ("Muhammad Saputra" = "Muhammad Irsyad Rafi Saputra").
+ */
+export function sameName(a: string, b: string): boolean {
+  const words = (s: string) => s.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const [x, y] = [words(a), words(b)].sort((p, q) => p.length - q.length);
+  return x.length > 0 && (x.join('') === y.join('') || (x.length >= 2 && x.every((w) => y.includes(w))));
+}
+
+/** Everyone who appears in the schedule (for the picker), sorted. */
+export const rosterNames = (db: DB): string[] =>
+  [...new Set(db.schedule.map((r) => r.name).filter((n) => n.toUpperCase() !== 'OFF'))].sort((a, b) => a.localeCompare(b));
+
+/**
+ * Shorten a name until `fits` says it is short enough: the last words become initials, from the end
+ * ("Muhammad Faishal Khalfani" → "Muhammad Faishal K." → "Muhammad F. K."). The first word always stays whole.
+ * `fits` is a character limit or a function (e.g. one that measures the real column width).
+ */
+export function shortName(name: string, fits: number | ((s: string) => boolean) = 20): string {
+  const ok = typeof fits === 'number' ? (s: string) => s.length <= fits : fits;
+  const words = name.trim().split(/\s+/);
+  for (let cut = words.length - 1; cut >= 1 && !ok(words.join(' ')); cut--) {
+    const w = words[cut];
+    words[cut] = /^[A-Za-z]/.test(w) ? w[0].toUpperCase() + '.' : w;
+  }
+  return words.join(' ');
+}

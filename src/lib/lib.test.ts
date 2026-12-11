@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, restoreDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findClosedByTicket, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { parseScheduleCsv, clearSchedule, removePerson, importSchedule, generateNextWeek, saveShift, shiftTeam, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, restoreDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findClosedByTicket, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
-import { closedIn, followUp, isDeployClosed, isStale, lastUpdate, needsAck, needsResult, notesOf, searchNotes, snippet } from './selectors';
+import { shortName, leaveOn, workingOn, closedIn, followUp, isDeployClosed, isOffDay, isStale, lastUpdate, needsAck, needsResult, notesOf, peopleOn, sameName, weekOf, searchNotes, snippet } from './selectors';
 import { ackWindowStart, shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
 import { ConflictError, SaveStopped } from './merge';
@@ -757,5 +757,187 @@ describe('support deploy', () => {
     expect(text).toContain('Support Deployment :\n\n1. CRQ-1 => 08/12 (needs result)\nTitle: Past\n\n2. CRQ1 => 10/12\nTitle: First\n\n3. CRQ2 => 11/12\nTitle: Second\n> bring rollback plan\n');
     expect(text).not.toContain('CRQ0');
     expect(hoText(emptyDB())).not.toContain('Support Deployment');
+  });
+});
+
+describe('team schedule', () => {
+  const db = emptyDB();
+  db.schedule = [
+    { id: 'a', date: '2026-10-05', shift: 'S1', name: 'Zed', status: '', updated_by: '', updated_at: '' },
+    { id: 'b', date: '2026-10-05', shift: 'S1', name: 'Amy', status: '', updated_by: '', updated_at: '' },
+    { id: 'c', date: '2026-10-10', shift: 'S1', name: 'OFF', status: '', updated_by: '', updated_at: '' },
+  ];
+  it('lists people sorted, ignores OFF markers', () => {
+    expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy', 'Zed']);
+    expect(peopleOn(db, '2026-10-10', 'S1')).toEqual([]);
+    expect(isOffDay(db, '2026-10-10', 'S1')).toBe(true);
+    expect(isOffDay(db, '2026-10-11', 'S1')).toBe(false);
+  });
+  it('week is Monday to Sunday', () => {
+    expect(weekOf('2026-10-07')[0]).toBe('2026-10-05');
+    expect(weekOf('2026-10-11')[6]).toBe('2026-10-11');
+    expect(weekOf('2026-10-12')[0]).toBe('2026-10-12');
+  });
+  it('matches names loosely', () => {
+    expect(sameName('Dewi Anggraini Al- Hakim', 'dewi anggraini al-hakim')).toBe(true);
+    expect(sameName('', '')).toBe(false);
+    expect(sameName('Dewi Hakim', 'Dewi Anggraini Al- Hakim')).toBe(true);
+    expect(sameName('Dewi', 'Dewi Anggraini Al- Hakim')).toBe(false); // one word is too loose
+    expect(sameName('Dewi Putri', 'Dewi Anggraini Al- Hakim')).toBe(false);
+  });
+});
+
+describe('schedule editing', () => {
+  it('replaces a shift, marks OFF, and clears', () => {
+    const db = emptyDB();
+    setShiftPeople(db, '2026-10-05', 'S1', ['Amy', ' Zed ', 'Amy'], 'Me');
+    expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy', 'Zed']);
+    expect(db.schedule[0]).toMatchObject({ id: '2026-10-05|S1|Amy', updated_by: 'Me' });
+    setShiftPeople(db, '2026-10-05', 'S1', ['Amy'], 'Me');
+    expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy']);
+    setShiftPeople(db, '2026-10-05', 'S1', ['off'], 'Me');
+    expect(isOffDay(db, '2026-10-05', 'S1')).toBe(true);
+    setShiftPeople(db, '2026-10-05', 'S1', [], 'Me');
+    expect(db.schedule).toHaveLength(0);
+  });
+
+  it('rotates S1 → S3 → S2 → S1 for the next week, weekend follows', () => {
+    const db = emptyDB();
+    for (let d = 5; d <= 9; d++) {
+      const date = `2026-10-0${d}`;
+      setShiftPeople(db, date, 'S1', ['A'], 'x');
+      setShiftPeople(db, date, 'S2', ['B'], 'x');
+      setShiftPeople(db, date, 'S3', ['C'], 'x');
+    }
+    expect(generateNextWeek(db, '2026-10-07', 'Me')).toBe('2026-10-12');
+    expect(peopleOn(db, '2026-10-12', 'S3')).toEqual(['A']); // was S1
+    expect(peopleOn(db, '2026-10-12', 'S1')).toEqual(['B']); // was S2
+    expect(peopleOn(db, '2026-10-16', 'S2')).toEqual(['C']); // was S3
+    expect(peopleOn(db, '2026-10-17', 'S2')).toEqual(['C']); // Saturday: S2 team
+    expect(peopleOn(db, '2026-10-18', 'S1')).toEqual(['B']); // Sunday: S1 team
+    expect(isOffDay(db, '2026-10-17', 'S1')).toBe(true);
+    // three weeks later everyone is back where they started
+    generateNextWeek(db, '2026-10-12', 'Me');
+    generateNextWeek(db, '2026-10-19', 'Me');
+    expect(peopleOn(db, '2026-10-26', 'S1')).toEqual(['A']);
+  });
+
+  it('does nothing when the source week is empty', () => {
+    expect(generateNextWeek(emptyDB(), '2026-10-07', 'Me')).toBeNull();
+  });
+});
+
+describe('schedule import', () => {
+  it('adds new rows, skips existing, ignores untracked shifts, counts bad rows', () => {
+    const db = emptyDB();
+    const rows = [
+      { date: '2026-10-05', shift: 'S1', name: 'Amy' },
+      { date: '2026-10-05', shift: 's1', name: ' Zed  Q ' },
+      { date: '2026-10-05', shift: 'CM', name: 'Boss' },
+      { date: '2026-10-10', shift: 'S1', name: 'off' },
+      { date: '05/10/2026', shift: 'S1', name: 'Bad' },
+      { date: '2026-10-05', shift: 'S9', name: 'Bad' },
+      { date: '2026-10-05', shift: 'S2', name: '' },
+    ];
+    expect(importSchedule(db, rows, 'Me')).toEqual({ added: 3, existing: 0, updated: 0, ignored: 1, invalid: 3 });
+    expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy', 'Zed Q']);
+    expect(isOffDay(db, '2026-10-10', 'S1')).toBe(true);
+    expect(importSchedule(db, rows, 'Me')).toMatchObject({ added: 0, existing: 3 });
+    expect(db.schedule).toHaveLength(3);
+  });
+});
+
+describe('remove person', () => {
+  it('removes from the date on, keeps earlier days', () => {
+    const db = emptyDB();
+    for (const d of ['2026-12-10', '2026-12-11', '2026-12-12']) setShiftPeople(db, d, 'S2', ['Amy', 'Zed'], 'x');
+    expect(removePerson(db, 'Zed', '2026-12-11')).toBe(2);
+    expect(peopleOn(db, '2026-12-10', 'S2')).toEqual(['Amy', 'Zed']);
+    expect(peopleOn(db, '2026-12-12', 'S2')).toEqual(['Amy']);
+  });
+});
+
+describe('leave', () => {
+  it('keeps people on leave in the team but not in who works', () => {
+    const db = emptyDB();
+    setShiftPeople(db, '2026-10-05', 'S1', ['Amy', 'Zed'], 'x', ['Zed']);
+    expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy', 'Zed']);
+    expect(leaveOn(db, '2026-10-05', 'S1')).toEqual(['Zed']);
+    expect(workingOn(db, '2026-10-05', 'S1')).toEqual(['Amy']);
+  });
+  it('import marks existing rows as leave, and the rotation drops the mark', () => {
+    const db = emptyDB();
+    for (let d = 5; d <= 9; d++) setShiftPeople(db, `2026-10-0${d}`, 'S1', ['Amy', 'Zed'], 'x');
+    const r = importSchedule(db, [{ date: '2026-10-06', shift: 'S1', name: 'Zed', status: 'leave' }], 'Me');
+    expect(r).toMatchObject({ added: 0, updated: 1 });
+    expect(leaveOn(db, '2026-10-06', 'S1')).toEqual(['Zed']);
+    generateNextWeek(db, '2026-10-06', 'Me');
+    expect(leaveOn(db, '2026-10-13', 'S3')).toEqual([]);
+    expect(peopleOn(db, '2026-10-13', 'S3')).toEqual(['Amy', 'Zed']);
+  });
+});
+
+describe('clear schedule', () => {
+  it('removes every row', () => {
+    const db = emptyDB();
+    setShiftPeople(db, '2026-10-05', 'S1', ['A', 'B'], 'x');
+    setShiftPeople(db, '2026-10-06', 'S2', ['C'], 'x');
+    expect(clearSchedule(db)).toBe(3);
+    expect(db.schedule).toEqual([]);
+  });
+});
+
+describe('schedule csv file', () => {
+  it('keeps the status column when reading a file, and import marks leave', () => {
+    const text = 'id,date,shift,name,status\n2026-12-07|S1|Amy,2026-12-07,S1,Amy,leave\n2026-12-07|S1|Zed,2026-12-07,S1,Zed,\n';
+    const db = emptyDB();
+    expect(importSchedule(db, parseScheduleCsv(text), 'Me')).toMatchObject({ added: 2 });
+    expect(leaveOn(db, '2026-12-07', 'S1')).toEqual(['Amy']);
+    // an older import without the mark gets it on re-import
+    const old = emptyDB();
+    importSchedule(old, parseScheduleCsv('date,shift,name\n2026-12-07,S1,Amy\n'), 'Me');
+    expect(leaveOn(old, '2026-12-07', 'S1')).toEqual([]);
+    expect(importSchedule(old, parseScheduleCsv(text), 'Me')).toMatchObject({ added: 1, updated: 1 });
+    expect(leaveOn(old, '2026-12-07', 'S1')).toEqual(['Amy']);
+  });
+});
+
+describe('short names', () => {
+  it('keeps short names, initials for the cut-off part of long ones', () => {
+    expect(shortName('Mohamad Fahri')).toBe('Mohamad Fahri');
+    expect(shortName('Andre Nur Setyawan')).toBe('Andre Nur Setyawan');
+    expect(shortName('Habibana Apias Risky')).toBe('Habibana Apias Risky');
+    expect(shortName('Muhammad Faishal Khalfani')).toBe('Muhammad Faishal K.');
+    expect(shortName('Nino Karlito Parsaulian Simatupang')).toBe('Nino Karlito P. S.');
+    expect(shortName('Muhammad Irsyad Rafi Saputra')).toBe('Muhammad I. R. S.');
+    expect(shortName('Naufal Husain Al- Thaariq')).toBe('Naufal Husain Al- T.');
+    expect(shortName('Muhammad Faishal Khalfani', 14)).toBe('Muhammad F. K.');
+    expect(shortName('Muhammad Faishal Khalfani', (s) => s.length <= 40)).toBe('Muhammad Faishal Khalfani'); // wide column: no cut
+    expect(shortName('Supercalifragilisticexpialidocious')).toBe('Supercalifragilisticexpialidocious');
+  });
+});
+
+describe('two people editing one shift', () => {
+  const D = '2026-10-05';
+  const start = () => {
+    const db = emptyDB();
+    setShiftPeople(db, D, 'S1', ['Amy', 'Zed'], 'x');
+    return { db, base: shiftTeam(db, D, 'S1') };
+  };
+  it('keeps both when they changed different people', () => {
+    const { db, base } = start();
+    saveShift(db, D, 'S1', base, { ...base, team: ['Amy', 'Zed', 'Bob'] }, 'A');
+    saveShift(db, D, 'S1', base, { team: ['Amy', 'Zed', 'Cid'], leave: ['Zed'], off: false }, 'B');
+    expect(shiftTeam(db, D, 'S1')).toEqual({ team: ['Amy', 'Bob', 'Cid', 'Zed'], leave: ['Zed'], off: false });
+    expect(db.schedule.find((r) => r.name === 'Amy')!.updated_by).toBe('x');
+  });
+  it('asks when it is the same person, or OFF against people', () => {
+    const { db, base } = start();
+    saveShift(db, D, 'S1', base, { ...base, team: ['Amy'] }, 'A'); // Zed removed
+    expect(() => saveShift(db, D, 'S1', base, { ...base, leave: ['Zed'] }, 'B')).toThrow(ConflictError);
+    saveShift(db, D, 'S1', shiftTeam(db, D, 'S1'), { team: ['Amy', 'Bob'], leave: [], off: false }, 'A');
+    expect(() => saveShift(db, D, 'S1', base, { team: [], leave: [], off: true }, 'B')).toThrow(ConflictError);
+    saveShift(db, D, 'S1', shiftTeam(db, D, 'S1'), { team: [], leave: [], off: true }, 'B');
+    expect(shiftTeam(db, D, 'S1')).toEqual({ team: [], leave: [], off: true });
   });
 });

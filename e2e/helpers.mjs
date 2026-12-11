@@ -49,11 +49,12 @@ export async function finish() {
 
 // ---------- A stand-in for the Google Sheet ----------
 
-const ORDER = ['issues', 'timeline', 'extra_notes', 'deploys'];
+const ORDER = ['issues', 'timeline', 'extra_notes', 'deploys', 'schedule'];
 const texts = (r) => r.values.map((v) => v.userEnteredValue?.stringValue ?? '');
 
 /** Answer the app's Sheet calls from `tabs` (tab name -> rows). `state.status` != 200 makes every call fail; `state.lose` drops one answer after saving. */
 export async function fakeSheet(page, tabs, state) {
+  tabs.schedule ??= [['id', 'date', 'shift', 'name', 'updated_by', 'updated_at', 'status']];
   await page.route('https://sheets.googleapis.com/**', (r) => {
     if (state.status !== 200) return r.fulfill({ status: state.status, json: { error: { message: 'simulated error' } } });
     const path = decodeURIComponent(r.request().url().split('/spreadsheets/SHEET')[1]);
