@@ -516,8 +516,12 @@ button.tab { background: none; border: none; border-bottom: 2px solid transparen
 button.tab.on { border-bottom-color: var(--text); }
 
 /* Team schedule */
+.schedule-table { min-width: 980px; }
+.schedule-table th:first-child { width: 150px; }
 .schedule-table td, .schedule-table th { vertical-align: top; }
-.schedule-table td > div { white-space: nowrap; }
+.schedule-table td > div { padding: 1px 0; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.schedule-table tbody tr { cursor: default; }
+.schedule-table tbody tr:hover { background: none; }
 .sch-today { background: var(--accent-soft); }
 .sch-me { font-weight: 700; color: var(--accent); }
 .sch-edit { cursor: pointer; }

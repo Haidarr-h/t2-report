@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { useApp } from '../context';
 import ScheduleDialog from './ScheduleDialog';
 import { parseTable } from '../lib/csv';
-import { generateNextWeek, importSchedule } from '../lib/ops';
-import { isOffDay, peopleOn, ROTA_SHIFTS, sameName, weekOf } from '../lib/selectors';
+import { generateNextWeek, importSchedule, removePerson } from '../lib/ops';
+import { isOffDay, peopleOn, ROTA_SHIFTS, rosterNames, sameName, weekOf } from '../lib/selectors';
 import { fmtDate, fmtShortDate, shiftAt, todayWib } from '../lib/shift';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -36,6 +36,25 @@ export default function Schedule() {
         setAnchor(to);
         toast(`Week of ${fmtShortDate(to)} filled`);
       } else toast('This week has nobody on shifts 1–3, nothing to rotate');
+    } catch {
+      /* the error banner already shows it */
+    }
+  };
+
+  /** Take someone out of the schedule from today on (earlier days stay as they were). */
+  const remove = async () => {
+    const who = window.prompt(`Remove from the schedule, from today (${fmtShortDate(today)}) on. Type the full name exactly:\n\n${rosterNames(db).join('\n')}`);
+    const name = who?.trim();
+    if (!name) return;
+    const match = rosterNames(db).find((n) => n.toLowerCase() === name.toLowerCase());
+    if (!match) return toast('No one with that name in the schedule');
+    if (!window.confirm(`Remove ${match} from every shift from ${fmtShortDate(today)} on?`)) return;
+    try {
+      let n = 0;
+      await mutate((d) => {
+        n = removePerson(d, match, today);
+      });
+      toast(`${match} removed (${n} shift${n === 1 ? '' : 's'})`);
     } catch {
       /* the error banner already shows it */
     }
@@ -81,6 +100,11 @@ export default function Schedule() {
           {edit && (
             <button className="small" onClick={generate} disabled={saving} title="Everyone moves one step: S1 → S3 → S2 → S1">
               Generate next week
+            </button>
+          )}
+          {edit && (
+            <button className="small" onClick={remove} disabled={saving} title="Take a person out of the schedule from today on">
+              Remove person
             </button>
           )}
           {edit && (

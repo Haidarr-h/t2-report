@@ -344,3 +344,10 @@ export function importSchedule(db: DB, rows: { date?: string; shift?: string; na
   }
   return res;
 }
+
+/** Take a person out of the schedule from `fromDate` (YYYY-MM-DD) on. Earlier days stay as they were. Returns how many rows went. */
+export function removePerson(db: DB, name: string, fromDate: string): number {
+  const before = db.schedule.length;
+  db.schedule = db.schedule.filter((r) => !(r.name === name && r.date >= fromDate));
+  return before - db.schedule.length;
+}

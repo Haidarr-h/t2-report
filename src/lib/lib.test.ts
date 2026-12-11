@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { importSchedule, generateNextWeek, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { removePerson, importSchedule, generateNextWeek, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
@@ -637,5 +637,15 @@ describe('schedule import', () => {
     expect(isOffDay(db, '2026-10-10', 'S1')).toBe(true);
     expect(importSchedule(db, rows, 'Me')).toMatchObject({ added: 0, existing: 3 });
     expect(db.schedule).toHaveLength(3);
+  });
+});
+
+describe('remove person', () => {
+  it('removes from the date on, keeps earlier days', () => {
+    const db = emptyDB();
+    for (const d of ['2026-12-10', '2026-12-11', '2026-12-12']) setShiftPeople(db, d, 'S2', ['Amy', 'Zed'], 'x');
+    expect(removePerson(db, 'Zed', '2026-12-11')).toBe(2);
+    expect(peopleOn(db, '2026-12-10', 'S2')).toEqual(['Amy', 'Zed']);
+    expect(peopleOn(db, '2026-12-12', 'S2')).toEqual(['Amy']);
   });
 });
