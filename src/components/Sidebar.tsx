@@ -4,14 +4,15 @@ import { notifySupported } from '../lib/notify';
 import { isDeployClosed } from '../lib/selectors';
 import type { ThemePref } from '../lib/theme';
 import Avatar from './Avatar';
-import { IconDashboard, IconDeploy, IconList, IconLogOut, IconMonitor, IconMoon, IconNote, IconSun } from './Icons';
+import { IconDashboard, IconDeploy, IconList, IconLogOut, IconMonitor, IconMoon, IconNote, IconSun, IconUsers } from './Icons';
 
-export type Page = 'dashboard' | 'work-items' | 'deploys' | 'notes';
+export type Page = 'dashboard' | 'work-items' | 'deploys' | 'schedule' | 'notes';
 
 export const PAGES: { id: Page; label: string; icon: ReactNode }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <IconDashboard /> },
   { id: 'work-items', label: 'Work items', icon: <IconList /> },
   { id: 'deploys', label: 'Support deploy', icon: <IconDeploy /> },
+  { id: 'schedule', label: 'Team schedule', icon: <IconUsers /> },
   { id: 'notes', label: 'Notes', icon: <IconNote /> },
 ];
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppCtx, type Ctx } from './context';
-import { accessToken, googleConfigured, lastUser, SHEET_ID, signOut, type GoogleUser } from './lib/google';
+import { accessToken, googleConfigured, lastUser, renewSoon, SHEET_ID, signOut, type GoogleUser } from './lib/google';
 import { localStore, sheetsStore, SheetsError, type Store } from './lib/store';
 import { demoData } from './lib/demo';
 import { notifyOn, setNotifyOn, showReminders, takeNewlyDue } from './lib/notify';
@@ -17,6 +17,7 @@ import ImportCsv from './components/ImportCsv';
 import { DiscardDialog, popupOpen } from './components/Modal';
 import Notes from './components/Notes';
 import Deploys from './components/Deploys';
+import Schedule from './components/Schedule';
 import SessionBar from './components/SessionBar';
 import SignIn from './components/SignIn';
 import { IconPlus, IconSearch, IconDownload, IconRefresh } from './components/Icons';
@@ -26,10 +27,10 @@ const VIEWS: View[] = ['open', 'pending', 'stale', 'ack', 'mine', 'closed', 'all
 const PERIODS: Period[] = ['all', 'this-month', 'last-month'];
 type Route = { page: Page | 'import'; view: View; period: Period };
 
-/** #dashboard | #work-items | #work-items/<view> | #work-items/closed/<period> | #deploys | #notes | #import */
+/** #dashboard | #work-items | #work-items/<view> | #work-items/closed/<period> | #deploys | #schedule | #notes | #import */
 function readRoute(): Route {
   const [p, v, t] = location.hash.slice(1).split('/');
-  const page = p === 'work-items' ? 'work-items' : p === 'notes' ? 'notes' : p === 'deploys' ? 'deploys' : p === 'import' ? 'import' : 'dashboard';
+  const page = p === 'work-items' ? 'work-items' : p === 'notes' ? 'notes' : p === 'deploys' ? 'deploys' : p === 'schedule' ? 'schedule' : p === 'import' ? 'import' : 'dashboard';
   const view = (VIEWS as string[]).includes(v) ? (v as View) : 'open';
   const period = (PERIODS as string[]).includes(t) ? (t as Period) : 'all';
   return { page, view, period };
@@ -137,6 +138,21 @@ export default function App() {
       window.removeEventListener('focus', reload);
     };
   }, [signedIn, reload, notify]);
+
+  // Renew the Google token ahead of its expiry: on a timer, and on clicks/keys (a click is allowed to open the popup).
+  useEffect(() => {
+    if (!signedIn || !googleConfigured) return;
+    const renew = () => void renewSoon().then((ok) => ok && setExpired(false));
+    const t = setInterval(renew, 60_000);
+    window.addEventListener('pointerdown', renew);
+    window.addEventListener('keydown', renew);
+    renew();
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('pointerdown', renew);
+      window.removeEventListener('keydown', renew);
+    };
+  }, [signedIn]);
 
   const mutate = useCallback(
     async (fn: (db: DB) => void) => {
@@ -291,6 +307,7 @@ export default function App() {
             {route.page === 'dashboard' && <Dashboard />}
             {route.page === 'work-items' && <WorkItems view={route.view} period={route.period} focusSearch={focusSearch} onSearchFocused={onSearchFocused} />}
             {route.page === 'deploys' && <Deploys />}
+            {route.page === 'schedule' && <Schedule />}
             {route.page === 'notes' && <Notes />}
             {route.page === 'import' && <ImportCsv />}
           </main>

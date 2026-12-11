@@ -103,6 +103,32 @@ export async function signIn(): Promise<GoogleUser> {
   return user;
 }
 
+const RENEW_AHEAD_MS = 10 * 60_000;
+const RETRY_AFTER_MS = 2 * 60_000;
+let renewing: Promise<boolean> | null = null;
+let lastTry = 0;
+
+/**
+ * Get a fresh token before the current one runs out, without the user noticing: a returning user who already
+ * consented gets a popup that closes by itself. Browsers may block that popup when it isn't opened from a click,
+ * so call this on user input as well as on a timer. Failures are silent (the "Sign in again" bar covers expiry).
+ * Returns true when a renewal happened.
+ */
+export function renewSoon(now = Date.now()): Promise<boolean> {
+  if (!saved || saved.expiresAt - now > RENEW_AHEAD_MS || now - lastTry < RETRY_AFTER_MS) return Promise.resolve(false);
+  return (renewing ??= (async () => {
+    lastTry = now;
+    try {
+      await signIn();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      renewing = null;
+    }
+  })());
+}
+
 export function signOut(): void {
   const t = saved?.accessToken;
   write(null);

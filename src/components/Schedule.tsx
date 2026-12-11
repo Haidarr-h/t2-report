@@ -1,0 +1,130 @@
+import { useState } from 'react';
+import { useApp } from '../context';
+import ScheduleDialog from './ScheduleDialog';
+import { generateNextWeek } from '../lib/ops';
+import { isOffDay, peopleOn, ROTA_SHIFTS, sameName, weekOf } from '../lib/selectors';
+import { fmtDate, fmtShortDate, shiftAt, todayWib } from '../lib/shift';
+
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const shiftDate = (d: string, weeks: number) => new Date(Date.parse(d + 'T00:00:00Z') + weeks * 7 * 86_400_000).toISOString().slice(0, 10);
+
+/** Team schedule: who works which shift, week by week. The data lives in the sheet's `schedule` tab. */
+export default function Schedule() {
+  const { db, now, me, mutate, saving, toast } = useApp();
+  const [edit, setEdit] = useState(false);
+  const [cell, setCell] = useState<{ date: string; shift: string } | null>(null);
+  const today = todayWib(now);
+  const [anchor, setAnchor] = useState(today);
+  const days = weekOf(anchor);
+  const cur = shiftAt(now);
+  const onNow = peopleOn(db, cur.date, cur.code);
+  const mine = (n: string) => sameName(n, me);
+  const dates = db.schedule.map((r) => r.date).sort();
+  const hasData = dates.length > 0;
+
+  /** Fill the week after the one on screen by the rotation (S1 → S3 → S2 → S1). */
+  const generate = async () => {
+    const target = weekOf(shiftDate(anchor, 1));
+    if (db.schedule.some((r) => target.includes(r.date) && ['S1', 'S2', 'S3'].includes(r.shift)) && !window.confirm(`Week of ${fmtShortDate(target[0])} already has a schedule. Replace it with the rotation from this week?`)) return;
+    try {
+      let to: string | null = null;
+      await mutate((d) => {
+        to = generateNextWeek(d, anchor, me);
+      });
+      if (to) {
+        setAnchor(to);
+        toast(`Week of ${fmtShortDate(to)} filled`);
+      } else toast('This week has nobody on shifts 1–3, nothing to rotate');
+    } catch {
+      /* the error banner already shows it */
+    }
+  };
+
+  return (
+    <div>
+      <div className="eyebrow">Team</div>
+      <h1 className="hero">Team schedule</h1>
+      <p className="lede">
+        Who is on which shift. Now: <strong>{cur.code}</strong> {onNow.length ? onNow.join(', ') : 'no one listed'}. Everyone's shift moves S1 → S3 → S2 each week.
+      </p>
+
+      <div className="table-card">
+        <div className="filter-row">
+          <button className="small" onClick={() => setAnchor(shiftDate(anchor, -1))}>
+            ← Prev
+          </button>
+          <button className="small" onClick={() => setAnchor(today)} disabled={days.includes(today)}>
+            This week
+          </button>
+          <button className="small" onClick={() => setAnchor(shiftDate(anchor, 1))}>
+            Next →
+          </button>
+          <div className="spacer" />
+          {edit && (
+            <button className="small" onClick={generate} disabled={saving} title="Everyone moves one step: S1 → S3 → S2 → S1">
+              Generate next week
+            </button>
+          )}
+          <button className={edit ? 'primary small' : 'small'} onClick={() => setEdit(!edit)}>
+            {edit ? 'Done' : 'Edit'}
+          </button>
+          <span className="muted small">
+            {fmtShortDate(days[0])} – {fmtShortDate(days[6])}
+            {hasData && ` · schedule covers ${fmtDate(dates[0])} – ${fmtDate(dates.at(-1)!)}`}
+          </span>
+        </div>
+
+        {!hasData && !edit ? (
+          <div className="panel-empty">No schedule yet. Press Edit and pick people for each shift, or paste rows into the sheet's “schedule” tab.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="table schedule-table">
+              <thead>
+                <tr>
+                  <th>Shift</th>
+                  {days.map((d, k) => (
+                    <th key={d} className={d === today ? 'sch-today' : ''}>
+                      {DAYS[k]} {fmtShortDate(d)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {ROTA_SHIFTS.map((s) => (
+                  <tr key={s.code}>
+                    <td>
+                      <strong>{s.label}</strong>
+                      <div className="muted small">{s.hours}</div>
+                    </td>
+                    {days.map((d) => {
+                      const names = peopleOn(db, d, s.code);
+                      return (
+                        <td
+                          key={d}
+                          className={`${d === today ? 'sch-today' : ''} ${edit ? 'sch-edit' : ''}`}
+                          onClick={edit ? () => setCell({ date: d, shift: s.code }) : undefined}
+                          title={edit ? 'Click to change' : undefined}
+                        >
+                          {names.length ? (
+                            names.map((n) => (
+                              <div key={n} className={mine(n) ? 'sch-me' : ''}>
+                                {n}
+                              </div>
+                            ))
+                          ) : (
+                            <span className="muted">{isOffDay(db, d, s.code) ? 'OFF' : '–'}</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {cell && <ScheduleDialog date={cell.date} shift={cell.shift} onClose={() => setCell(null)} />}
+    </div>
+  );
+}

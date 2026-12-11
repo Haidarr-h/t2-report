@@ -1,6 +1,6 @@
 // Pure mutations on a DB snapshot. Each is applied inside mutateDB (re-read → apply → write).
 
-import { needsAck } from './selectors';
+import { needsAck, peopleOn, weekOf } from './selectors';
 import { newId } from './storage';
 import { fmtDate, fmtShortDate, shiftAt, todayWib, wibIso } from './shift';
 import { EXTRA_ID, type DB, type Deploy, type Item, type Note, type NoteKind } from './types';
@@ -272,4 +272,45 @@ export function rescheduleDeploy(db: DB, id: string, newDate: string, note: stri
 
 export function deleteDeploy(db: DB, id: string): void {
   db.deploys = db.deploys.filter((d) => d.id !== id);
+}
+
+// ---------- Team schedule ----------
+
+const addDays = (date: string, n: number) => new Date(Date.parse(date + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Weekly rotation of the shift teams: S1 → S3 → S2 → S1. */
+export const ROTATE_TO: Record<string, string> = { S1: 'S3', S3: 'S2', S2: 'S1' };
+
+/** Replace who works `shift` on `date`. `['OFF']` marks the shift as off that day; `[]` clears it (no data). */
+export function setShiftPeople(db: DB, date: string, shift: string, names: string[], author: string): void {
+  const clean = [...new Set(names.map((n) => n.trim().replace(/\s+/g, ' ')).filter(Boolean))];
+  const people = clean.filter((n) => n.toUpperCase() !== 'OFF');
+  const list = people.length ? people : clean.length ? ['OFF'] : [];
+  const at = wibIso();
+  db.schedule = db.schedule.filter((r) => !(r.date === date && r.shift === shift));
+  for (const name of list) db.schedule.push({ id: `${date}|${shift}|${name}`, date, shift, name, updated_by: author, updated_at: at });
+}
+
+/**
+ * Fill the week after the one containing `from` by the rotation: whoever is on S1 goes to S3, S3 to S2, S2 to S1
+ * (Mon–Fri). The weekend follows the new week's teams: Saturday S2 and Sunday S1 are staffed, the other shifts are OFF.
+ * Change Management and Problem Management are copied as they are. Replaces what the target week had.
+ * Returns the Monday of the week it filled, or null when the source week has nobody on S1–S3 (nothing to rotate).
+ */
+export function generateNextWeek(db: DB, from: string, author: string): string | null {
+  const src = weekOf(from);
+  const shifts = ['S1', 'S2', 'S3'];
+  if (!src.slice(0, 5).some((d) => shifts.some((s) => peopleOn(db, d, s).length))) return null;
+  const tgt = src.map((d) => addDays(d, 7));
+  const plan: [string, string, string[]][] = [];
+  for (let i = 0; i < 5; i++) for (const s of shifts) plan.push([tgt[i], ROTATE_TO[s], peopleOn(db, src[i], s)]);
+  const monday = (s: string) => plan.find(([d, sh]) => d === tgt[0] && sh === s)![2];
+  plan.push([tgt[5], 'S2', monday('S2')], [tgt[5], 'S1', ['OFF']], [tgt[5], 'S3', ['OFF']]);
+  plan.push([tgt[6], 'S1', monday('S1')], [tgt[6], 'S2', ['OFF']], [tgt[6], 'S3', ['OFF']]);
+  for (let i = 0; i < 7; i++) for (const s of ['CM', 'PM']) {
+    const names = peopleOn(db, src[i], s);
+    plan.push([tgt[i], s, names.length ? names : db.schedule.some((r) => r.date === src[i] && r.shift === s) ? ['OFF'] : []]);
+  }
+  for (const [date, shift, names] of plan) setShiftPeople(db, date, shift, names, author);
+  return tgt[0];
 }
