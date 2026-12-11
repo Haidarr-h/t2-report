@@ -77,6 +77,7 @@ export interface ShiftRow {
   date: string; // YYYY-MM-DD (the date the shift starts on)
   shift: string; // S1 | S2 | S3 | OFFICE
   name: string; // person's name, or "OFF" when nobody works that shift that day
+  status: string; // '' = works that shift, 'leave' = in the team for that day but on vacation / leave (red in the Excel planner)
   updated_by: string; // '' for rows imported from the planner
   updated_at: string;
 }
@@ -114,6 +115,6 @@ export const TABLES: { [K in keyof DB]: { file: string; tab: string; cols: reado
   schedule: {
     file: 'schedule.csv',
     tab: 'schedule',
-    cols: ['id', 'date', 'shift', 'name', 'updated_by', 'updated_at'],
+    cols: ['id', 'date', 'shift', 'name', 'updated_by', 'updated_at', 'status'],
   },
 };

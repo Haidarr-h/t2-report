@@ -61,10 +61,10 @@ export function closedIn(i: Item, period: Period, now = Date.now()): boolean {
 // ---------- Team schedule ----------
 
 export const ROTA_SHIFTS: { code: string; label: string; hours: string }[] = [
+  { code: 'OFFICE', label: 'Office', hours: '09:00–18:00' },
   { code: 'S1', label: 'Shift 1', hours: '07:00–15:00' },
   { code: 'S2', label: 'Shift 2', hours: '15:00–23:00' },
   { code: 'S3', label: 'Shift 3', hours: '23:00–07:00' },
-  { code: 'OFFICE', label: 'Office', hours: '09:00–18:00' },
 ];
 
 /** Names working `shift` on `date` (sorted). "OFF" markers are not people. */
@@ -74,6 +74,16 @@ export function peopleOn(db: DB, date: string, shift: string): string[] {
     .map((r) => r.name)
     .sort((a, b) => a.localeCompare(b));
 }
+
+/** Of those on the shift's team that day, who is on leave. */
+export const leaveOn = (db: DB, date: string, shift: string): string[] =>
+  db.schedule.filter((r) => r.date === date && r.shift === shift && r.status === 'leave').map((r) => r.name);
+
+/** Who actually works the shift: the team minus people on leave. */
+export const workingOn = (db: DB, date: string, shift: string): string[] => {
+  const off = new Set(leaveOn(db, date, shift));
+  return peopleOn(db, date, shift).filter((n) => !off.has(n));
+};
 
 /** True when the sheet explicitly marks that shift as OFF that day (as opposed to simply having no data). */
 export const isOffDay = (db: DB, date: string, shift: string) => db.schedule.some((r) => r.date === date && r.shift === shift && r.name.toUpperCase() === 'OFF');

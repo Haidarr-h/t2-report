@@ -3,7 +3,7 @@ import { useApp } from '../context';
 import ScheduleDialog from './ScheduleDialog';
 import { parseTable } from '../lib/csv';
 import { generateNextWeek, importSchedule, removePerson } from '../lib/ops';
-import { isOffDay, peopleOn, ROTA_SHIFTS, rosterNames, sameName, weekOf } from '../lib/selectors';
+import { isOffDay, leaveOn, peopleOn, workingOn, ROTA_SHIFTS, rosterNames, sameName, weekOf } from '../lib/selectors';
 import { fmtDate, fmtShortDate, shiftAt, todayWib } from '../lib/shift';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -18,7 +18,7 @@ export default function Schedule() {
   const [anchor, setAnchor] = useState(today);
   const days = weekOf(anchor);
   const cur = shiftAt(now);
-  const onNow = peopleOn(db, cur.date, cur.code);
+  const onNow = workingOn(db, cur.date, cur.code);
   const mine = (n: string) => sameName(n, me);
   const dates = db.schedule.map((r) => r.date).sort();
   const hasData = dates.length > 0;
@@ -155,6 +155,7 @@ export default function Schedule() {
                     </td>
                     {days.map((d) => {
                       const names = peopleOn(db, d, s.code);
+                      const away = leaveOn(db, d, s.code);
                       return (
                         <td
                           key={d}
@@ -164,7 +165,7 @@ export default function Schedule() {
                         >
                           {names.length ? (
                             names.map((n) => (
-                              <div key={n} className={mine(n) ? 'sch-me' : ''}>
+                              <div key={n} className={`${mine(n) ? 'sch-me' : ''} ${away.includes(n) ? 'sch-leave' : ''}`} title={away.includes(n) ? 'On leave' : undefined}>
                                 {n}
                               </div>
                             ))

@@ -281,14 +281,14 @@ const addDays = (date: string, n: number) => new Date(Date.parse(date + 'T00:00:
 /** Weekly rotation of the shift teams: S1 → S3 → S2 → S1. */
 export const ROTATE_TO: Record<string, string> = { S1: 'S3', S3: 'S2', S2: 'S1' };
 
-/** Replace who works `shift` on `date`. `['OFF']` marks the shift as off that day; `[]` clears it (no data). */
-export function setShiftPeople(db: DB, date: string, shift: string, names: string[], author: string): void {
+/** Replace the team of `shift` on `date`; `leave` = those of them on leave. `['OFF']` marks the shift as off that day; `[]` clears it (no data). */
+export function setShiftPeople(db: DB, date: string, shift: string, names: string[], author: string, leave: string[] = []): void {
   const clean = [...new Set(names.map((n) => n.trim().replace(/\s+/g, ' ')).filter(Boolean))];
   const people = clean.filter((n) => n.toUpperCase() !== 'OFF');
   const list = people.length ? people : clean.length ? ['OFF'] : [];
   const at = wibIso();
   db.schedule = db.schedule.filter((r) => !(r.date === date && r.shift === shift));
-  for (const name of list) db.schedule.push({ id: `${date}|${shift}|${name}`, date, shift, name, updated_by: author, updated_at: at });
+  for (const name of list) db.schedule.push({ id: `${date}|${shift}|${name}`, date, shift, name, status: leave.includes(name) && name !== 'OFF' ? 'leave' : '', updated_by: author, updated_at: at });
 }
 
 /**
@@ -314,6 +314,7 @@ export function generateNextWeek(db: DB, from: string, author: string): string |
 export interface ScheduleImport {
   added: number;
   existing: number; // already in the schedule, left as they are
+  updated: number; // already there, but the file marks them on leave
   ignored: number; // shifts the app doesn't track (e.g. Change Management)
   invalid: number; // bad date, unknown shift or no name
 }
@@ -322,9 +323,8 @@ export interface ScheduleImport {
  * Add schedule rows from a CSV (columns date, shift, name; an id column is optional). Nothing is deleted or changed:
  * rows already there are skipped, so importing the same file twice is harmless.
  */
-export function importSchedule(db: DB, rows: { date?: string; shift?: string; name?: string }[], author: string): ScheduleImport {
-  const res: ScheduleImport = { added: 0, existing: 0, ignored: 0, invalid: 0 };
-  const have = new Set(db.schedule.map((r) => r.id));
+export function importSchedule(db: DB, rows: { date?: string; shift?: string; name?: string; status?: string }[], author: string): ScheduleImport {
+  const res: ScheduleImport = { added: 0, existing: 0, updated: 0, ignored: 0, invalid: 0 };
   const at = wibIso();
   for (const r of rows) {
     const date = (r.date ?? '').trim();
@@ -334,10 +334,15 @@ export function importSchedule(db: DB, rows: { date?: string; shift?: string; na
     else if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || !['S1', 'S2', 'S3', 'OFFICE'].includes(shift) || !name) res.invalid++;
     else {
       const id = `${date}|${shift}|${name.toUpperCase() === 'OFF' ? 'OFF' : name}`;
-      if (have.has(id)) res.existing++;
-      else {
-        have.add(id);
-        db.schedule.push({ id, date, shift, name: name.toUpperCase() === 'OFF' ? 'OFF' : name, updated_by: author, updated_at: at });
+      const leave = (r.status ?? '').trim().toLowerCase() === 'leave';
+      const row = db.schedule.find((x) => x.id === id);
+      if (row) {
+        if (leave && row.status !== 'leave') {
+          row.status = 'leave';
+          res.updated++;
+        } else res.existing++;
+      } else {
+        db.schedule.push({ id, date, shift, name: name.toUpperCase() === 'OFF' ? 'OFF' : name, status: leave && name.toUpperCase() !== 'OFF' ? 'leave' : '', updated_by: author, updated_at: at });
         res.added++;
       }
     }
