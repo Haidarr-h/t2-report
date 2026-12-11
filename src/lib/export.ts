@@ -2,7 +2,7 @@
 // Pure functions so they can be unit-tested; the download itself lives in components/ExportDialog.tsx.
 
 import { isDeployClosed, needsResult, notesOf } from './selectors';
-import { fmtDate, fmtRemind, fmtShortDate, fmtWib, latestShift, nextShiftNo, shiftAt, todayWib, type ShiftNo } from './shift';
+import { fmtDate, fmtRemind, fmtShortDate, fmtWib, handoverShift, latestShift, nextShiftNo, todayWib, type ShiftNo } from './shift';
 import { EXTRA_ID, type DB, type Item, type Note } from './types';
 
 const byCreated = (a: Item, b: Item) => a.created_at.localeCompare(b.created_at);
@@ -52,11 +52,11 @@ function textBlock(db: DB, items: Item[], perItem: number, pending: boolean, sin
 /**
  * The handover message in the team's old text format.
  * `perItem` = how many of the latest updates to show per issue (0 = all).
- * `from` = the outgoing shift; left out, it's the shift running at `now`.
+ * `from` = the outgoing shift; left out, it's the one handing over at `now` (`handoverShift`).
  * `mark` = put [NEW] / [UPDATED] before what changed since that shift started.
  */
 export function hoText(db: DB, now = Date.now(), perItem = 3, from?: ShiftNo, mark = false): string {
-  const s = from ? latestShift(from, now) : shiftAt(now);
+  const s = from ? latestShift(from, now) : handoverShift(now);
   const since = mark ? s.startMs : Infinity;
   const pending = db.items.filter((i) => i.status === 'pending').sort(byCreated);
   const open = db.items.filter((i) => i.status === 'open').sort(byCreated);
@@ -65,6 +65,10 @@ export function hoText(db: DB, now = Date.now(), perItem = 3, from?: ShiftNo, ma
   out.push(...(pending.length ? textBlock(db, pending, perItem, true, since).flatMap((b) => [b, '']) : ['-', '']));
   out.push('HO :', '');
   out.push(...(open.length ? textBlock(db, open, perItem, false, since).flatMap((b) => [b, '']) : ['-', '']));
+  const closed = db.items
+    .filter((i) => i.status === 'closed' && Date.parse(i.closed_at) >= s.startMs && Date.parse(i.closed_at) < s.endMs)
+    .sort((a, b) => a.closed_at.localeCompare(b.closed_at));
+  if (closed.length) out.push('Closed this shift :', '', ...closed.map((i, k) => `${k + 1}. ${titleOf(i)}`), '');
   const deploys = db.deploys.filter((d) => !isDeployClosed(d)).sort((a, b) => a.exec_date.localeCompare(b.exec_date) || a.created_at.localeCompare(b.created_at));
   if (deploys.length) {
     out.push('Support Deployment :', '');

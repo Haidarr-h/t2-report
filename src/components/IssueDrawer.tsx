@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context';
-import { ConflictError } from '../lib/merge';
-import { ackItem, addNote, closeItem, deleteNote, detailsOf, editItem, editNote, pendingOf, reopenItem, resumeItem, setPending, splitRemind, type ItemDetails, type PendingInput } from '../lib/ops';
+import { ConflictError, SaveStopped } from '../lib/merge';
+import { ackItem, addUpdate, closeItem, deleteNote, detailsOf, DuplicateError, editItem, editNote, findOpenByTicket, pendingOf, sameTicket, reopenItem, resumeItem, setPending, splitRemind, type ItemDetails, type PendingInput } from '../lib/ops';
 import { QUICK_UPDATES } from '../lib/quick';
 import { followUp, needsAck, notesOf } from '../lib/selectors';
 import { ago, fmtDate, fmtWib, todayWib } from '../lib/shift';
 import { newId } from '../lib/storage';
-import type { Note } from '../lib/types';
+import type { Item, Note } from '../lib/types';
 import ConflictDialog, { type Conflict } from './ConflictDialog';
 import { IconPencil, IconTrash } from './Icons';
 import Modal, { ConfirmDialog, DiscardDialog } from './Modal';
@@ -69,7 +69,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
 
   /** Run a change; `label` marks which button shows the spinner while it saves. */
   const run = async (fn: Parameters<typeof mutate>[0], msg: string, label = 'other') => {
-    if (saving) return;
+    if (saving) throw new SaveStopped('Still saving.');
     setAction(label);
     try {
       await mutate(fn);
@@ -103,7 +103,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
     try {
       await run(
         (d) => {
-          if (body.trim()) addNote(d, id, { id: draftId, author: by.trim(), body });
+          if (body.trim()) addUpdate(d, id, { id: draftId, author: by.trim(), body });
           closeItem(d, id, by.trim());
         },
         'Issue closed',
@@ -112,42 +112,55 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
     } catch {
       return; // the error is already shown
     }
-    clearBody();
+    clearSaved(body);
   };
 
-  const clearBody = () => {
-    setBody('');
+  /** `text` was saved: take it out of the update box. Anything typed while it was saving stays. */
+  const clearSaved = (text: string) => {
+    setBody((b) => (b.startsWith(text) ? b.slice(text.length).trimStart() : b));
     setDraftId(newId());
   };
 
   const submitUpdate = async () => {
     if (!body.trim() || needName || saving) return;
     try {
-      await run((d) => addNote(d, id, { id: draftId, author: by.trim(), body }), 'Update saved', 'update');
+      await run((d) => addUpdate(d, id, { id: draftId, author: by.trim(), body }), 'Update saved', 'update');
     } catch {
       return; // the error is already shown
     }
-    clearBody();
+    clearSaved(body);
   };
 
-  const saveEdit = async (values: ItemDetails = { subject, ticket_id: ticket, raised_by: raisedBy }, base = editBase) => {
+  /** Another open issue already has the ticket number being saved. */
+  const [sameAs, setSameAs] = useState<{ item: Item; saveAnyway: () => void } | null>(null);
+  /** `known` = the issue with this ticket that the user has already been warned about. */
+  const saveEdit = async (values: ItemDetails = { subject, ticket_id: ticket, raised_by: raisedBy }, base = editBase, known?: string) => {
     try {
-      await run((d) => editItem(d, id, values, by.trim(), base), 'Saved', 'edit');
+      await run(
+        (d) => {
+          const other = sameTicket(values.ticket_id, base.ticket_id) ? undefined : findOpenByTicket(d, values.ticket_id, id);
+          if (other && other.id !== known) throw new DuplicateError(other);
+          editItem(d, id, values, by.trim(), base);
+        },
+        'Saved',
+        'edit',
+      );
       setEditing(false);
     } catch (e) {
+      if (e instanceof DuplicateError) return setSameAs({ item: e.item, saveAnyway: () => saveEdit(values, base, e.item.id) });
       if (!(e instanceof ConflictError)) return; // the error banner already shows it
       const { theirs } = e;
       const nextBase = { ...base, ...theirs };
       const next = { ...values, ...theirs };
       setConflict({
         clashes: e.clashes,
-        keepMine: () => (setEditBase(nextBase), saveEdit(values, nextBase)),
+        keepMine: () => (setEditBase(nextBase), saveEdit(values, nextBase, known)),
         useTheirs: () => {
           setEditBase(nextBase);
           setSubject(next.subject);
           setTicket(next.ticket_id);
           setRaisedBy(next.raised_by);
-          saveEdit(next, nextBase);
+          saveEdit(next, nextBase, known);
         },
       });
     }
@@ -168,7 +181,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
       await run(
         (d) => {
           // Save a typed update first so it isn't lost.
-          if (body.trim()) addNote(d, id, { id: draftId, author: by.trim(), body });
+          if (body.trim()) addUpdate(d, id, { id: draftId, author: by.trim(), body });
           setPending(d, id, values, by.trim(), base);
         },
         pending ? 'Pending updated' : 'Set to pending',
@@ -197,7 +210,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
         },
       });
     }
-    clearBody();
+    clearSaved(body);
     setPendingForm(false);
   };
 
@@ -212,15 +225,15 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
               <div className="stack">
                 <label>
                   Email subject
-                  <input value={subject} onChange={(e) => setSubject(e.target.value)} />
+                  <input readOnly={saving} value={subject} onChange={(e) => setSubject(e.target.value)} />
                 </label>
                 <label>
                   Ticket no.
-                  <input className="mono" value={ticket} onChange={(e) => setTicket(e.target.value)} />
+                  <input className="mono" readOnly={saving} value={ticket} onChange={(e) => setTicket(e.target.value)} />
                 </label>
                 <label>
                   Raised by
-                  <input value={raisedBy} onChange={(e) => setRaisedBy(e.target.value)} />
+                  <input readOnly={saving} value={raisedBy} onChange={(e) => setRaisedBy(e.target.value)} />
                 </label>
                 <div className="row">
                   <button className="ghost small" onClick={() => setEditing(false)}>
@@ -329,6 +342,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
                 Reason
                 <input
                   autoFocus
+                  readOnly={saving}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && savePending()}
@@ -373,9 +387,14 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
           </div>
         )}
 
-        {!closed && (
+        {(!closed || body.trim() !== '') && (
           <>
             <h3>Add update</h3>
+            {closed && (
+              <p className="banner warn" role="alert">
+                This issue is closed. Your text is still here: reopen the issue to save it, or copy it before closing.
+              </p>
+            )}
             <textarea
               ref={bodyBox}
               aria-label="Add update"
@@ -383,17 +402,17 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
               value={body}
               onChange={(e) => setBody(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submitUpdate();
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !closed) submitUpdate();
               }}
               placeholder="e.g. Followed up with the app owner by email, waiting for reply (Ctrl+Enter to save)"
             />
-            <div className="quick-updates" role="group" aria-label="Quick texts">
+            {!closed && <div className="quick-updates" role="group" aria-label="Quick texts">
               {QUICK_UPDATES.map((t) => (
                 <button key={t} type="button" onClick={() => addQuick(t)}>
                   {t}
                 </button>
               ))}
-            </div>
+            </div>}
           </>
         )}
         <div className="row wrap">
@@ -446,7 +465,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
               onEditing={onEntryEditing}
               locked={closed}
               gone={deletedNotes.includes(n)}
-              onPost={closed ? undefined : (text, newNoteId) => run((d) => addNote(d, id, { id: newNoteId, author: by.trim(), body: text }), 'Update saved')}
+              onPost={closed ? undefined : (text, newNoteId) => run((d) => addUpdate(d, id, { id: newNoteId, author: by.trim(), body: text }), 'Update saved')}
             />
           ))}
         </ol>
@@ -460,6 +479,22 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
       </ConfirmDialog>
     )}
     {conflict && <ConflictDialog conflict={conflict} onClose={() => setConflict(null)} />}
+    {sameAs && (
+      <ConfirmDialog
+        title="This ticket is already on another issue"
+        action="Save anyway"
+        tone="primary"
+        cancel="Go back"
+        onCancel={() => setSameAs(null)}
+        onConfirm={() => {
+          setSameAs(null);
+          sameAs.saveAnyway();
+        }}
+      >
+        <p className="confirm-subject">{sameAs.item.subject}</p>
+        <p className="muted">Your change hasn't been saved yet.</p>
+      </ConfirmDialog>
+    )}
     </>
   );
 }
@@ -596,11 +631,12 @@ function TimelineEntry({ note: n, editor, saving, onDirty, onSave, onDelete, onE
           {!gone && (
           <label className="inline tl-author">
             Written by
-            <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Name" />
+            <input readOnly={saving} value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Name" />
           </label>
           )}
           <textarea
             autoFocus
+            readOnly={saving}
             rows={Math.min(8, Math.max(2, draft.split('\n').length + 1))}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}

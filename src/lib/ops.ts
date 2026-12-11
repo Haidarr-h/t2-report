@@ -37,6 +37,12 @@ export function addNote(db: DB, itemId: string, n: { id?: string; author: string
   }
 }
 
+/** A written update from the issue view. Refused on a closed issue, unless it's a retry of one that did get saved. */
+export function addUpdate(db: DB, itemId: string, n: { id: string; author: string; body: string }): void {
+  if (!db.notes.some((x) => x.id === n.id)) refuseIfClosed(db, itemId);
+  addNote(db, itemId, n);
+}
+
 /** Newest written update, or the creation time when there is none. */
 function lastWritten(db: DB, item: Item): string {
   return db.notes
@@ -47,10 +53,14 @@ function lastWritten(db: DB, item: Item): string {
     .at(-1)!;
 }
 
-/** Pass `id` so a retry after a lost connection doesn't add the issue twice. */
-export function createItem(db: DB, input: { id?: string; subject: string; ticket_id: string; raised_by: string }): string {
+/**
+ * Pass `id` so a retry after a lost connection doesn't add the issue twice. `author` = who is signed in.
+ * Creating an issue counts as its first ack: that person just read the email.
+ */
+export function createItem(db: DB, input: { id?: string; subject: string; ticket_id: string; raised_by: string; author?: string }): string {
   const now = wibIso();
   const id = input.id ?? newId();
+  const author = (input.author ?? input.raised_by).trim();
   const saved = db.items.find((i) => i.id === id);
   if (saved) {
     Object.assign(saved, { subject: input.subject.trim(), ticket_id: input.ticket_id.trim(), raised_by: input.raised_by.trim() });
@@ -71,10 +81,10 @@ export function createItem(db: DB, input: { id?: string; subject: string; ticket
     remind_at: '',
     remind_time: '',
     follow_up: '',
-    acked_at: '',
-    acked_by: '',
+    acked_at: now,
+    acked_by: author,
   });
-  addNote(db, id, { author: input.raised_by, kind: 'system', body: 'Issue created' });
+  addNote(db, id, { author, kind: 'system', body: 'Issue created' });
   return id;
 }
 
@@ -130,7 +140,9 @@ export function setPending(db: DB, id: string, p: PendingInput, author: string, 
   const time = remind ? (p.remind_time ?? '').trim() : '';
   const fu = p.quiet ? 'none' : '';
   if (item.status === 'pending' && item.pending_reason === reason && item.remind_at === remind && item.remind_time === time && item.follow_up === fu) return;
-  const verb = item.status === 'pending' ? 'Pending updated' : 'Set to pending';
+  const wasPending = item.status === 'pending';
+  const hadRemind = !!item.remind_at;
+  const verb = wasPending ? 'Pending updated' : 'Set to pending';
   item.status = 'pending';
   item.pending_reason = reason;
   item.remind_at = remind;
@@ -138,8 +150,10 @@ export function setPending(db: DB, id: string, p: PendingInput, author: string, 
   item.follow_up = fu;
   const extra = [remind && `remind ${fmtDate(remind)}${time && ` ${time}`}`, fu && 'no follow-up'].filter(Boolean).join(', ');
   addNote(db, id, { author, kind: 'system', body: `${verb}: ${reason}${extra ? ` · ${extra}` : ''}` });
-  // Without a remind date the 48h starts now. With one, only a written update on/after that date clears the reminder.
-  item.last_activity_at = remind ? lastWritten(db, item) : item.updated_at;
+  // With a remind date, only a written update on/after that date clears the reminder. Without one the 48h starts when it
+  // becomes pending (or loses its remind date); rewording the reason later doesn't restart it.
+  if (remind) item.last_activity_at = lastWritten(db, item);
+  else if (!wasPending || hadRemind) item.last_activity_at = item.updated_at;
 }
 
 /** Pending → open again (the blocker is cleared and T2 is working on it). */
@@ -220,7 +234,7 @@ export function deleteNote(db: DB, noteId: string, editor: string): void {
   const dates = [lastWritten(db, item)];
   if (item.status === 'pending' && !item.remind_at)
     dates.push(
-      ...db.notes.filter((n) => n.item_id === item.id && n.kind === 'system' && /^(Set to pending|Pending updated):/.test(n.body)).map((n) => n.created_at),
+      ...db.notes.filter((n) => n.item_id === item.id && n.kind === 'system' && /^Set to pending:/.test(n.body)).map((n) => n.created_at),
     );
   item.last_activity_at = dates.sort().at(-1)!;
   item.updated_at = wibIso();
@@ -233,17 +247,19 @@ export class DuplicateError extends SaveStopped {
   }
 }
 
-/** An open or pending issue with the same ticket number, to warn before creating a duplicate. */
-export function findOpenByTicket(db: DB, ticket: string): Item | undefined {
-  const t = ticket.trim();
-  return t ? db.items.find((i) => i.status !== 'closed' && i.ticket_id === t) : undefined;
+const ticketKey = (t: string) => t.trim().toUpperCase();
+/** Same ticket number, ignoring case. */
+export const sameTicket = (a: string, b: string) => ticketKey(a) === ticketKey(b);
+
+/** An open or pending issue with the same ticket number, to warn before making a duplicate. `notId` = skip this issue. */
+export function findOpenByTicket(db: DB, ticket: string, notId?: string): Item | undefined {
+  return ticket.trim() ? db.items.find((i) => i.status !== 'closed' && i.id !== notId && sameTicket(i.ticket_id, ticket)) : undefined;
 }
 
 /** The most recently closed issue with this ticket number, to offer reopening it. */
 export function findClosedByTicket(db: DB, ticket: string): Item | undefined {
-  const t = ticket.trim();
-  if (!t) return undefined;
-  return db.items.filter((i) => i.status === 'closed' && i.ticket_id === t).sort((a, b) => b.closed_at.localeCompare(a.closed_at))[0];
+  if (!ticket.trim()) return undefined;
+  return db.items.filter((i) => i.status === 'closed' && sameTicket(i.ticket_id, ticket)).sort((a, b) => b.closed_at.localeCompare(a.closed_at))[0];
 }
 
 /** Add issues and timeline entries whose id isn't in the data yet (one-time CSV import). */
@@ -425,6 +441,7 @@ export function saveShift(db: DB, date: string, shift: string, base: ShiftTeam, 
 /**
  * Fill the week after the one containing `from` by the rotation: whoever is on S1 goes to S3, S3 to S2, S2 to S1
  * (Mon–Fri). The weekend follows the new week's teams: Saturday S2 and Sunday S1 are staffed, the other shifts are OFF.
+ * A day nobody works (a holiday) isn't copied: that shift's team on its first working day is used instead.
  * Replaces what the target week had.
  * Returns the Monday of the week it filled, or null when the source week has nobody on S1–S3 (nothing to rotate).
  */
@@ -433,8 +450,9 @@ export function generateNextWeek(db: DB, from: string, author: string): string |
   const shifts = ['S1', 'S2', 'S3'];
   if (!src.slice(0, 5).some((d) => shifts.some((s) => peopleOn(db, d, s).length))) return null;
   const tgt = src.map((d) => addDays(d, 7));
+  const team = (i: number, s: string) => [src[i], ...src.slice(0, 5)].map((d) => peopleOn(db, d, s)).find((p) => p.length) ?? [];
   const plan: [string, string, string[]][] = [];
-  for (let i = 0; i < 5; i++) for (const s of shifts) plan.push([tgt[i], ROTATE_TO[s], peopleOn(db, src[i], s)]);
+  for (let i = 0; i < 5; i++) for (const s of shifts) plan.push([tgt[i], ROTATE_TO[s], team(i, s)]);
   const monday = (s: string) => plan.find(([d, sh]) => d === tgt[0] && sh === s)![2];
   plan.push([tgt[5], 'S2', monday('S2')], [tgt[5], 'S1', ['OFF']], [tgt[5], 'S3', ['OFF']]);
   plan.push([tgt[6], 'S1', monday('S1')], [tgt[6], 'S2', ['OFF']], [tgt[6], 'S3', ['OFF']]);

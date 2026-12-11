@@ -39,7 +39,8 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const dirty =
     Object.entries(initial).some(([k, v]) => input[k as keyof typeof input] !== v) || (result !== null && (resultNote.trim() !== '' || newDate !== ''));
-  const showResultButtons = !!deploy && (!deploy.outcome || changing);
+  // Stays while a result is being filled in, even if a teammate records one meanwhile (saving then asks).
+  const showResultButtons = !!deploy && !deleted && (!deploy.outcome || changing || result !== null);
 
   /** Save the fields (so nothing typed is lost), then apply `then`, in one write. */
   const run = async (then: ((d: DB, seen?: string) => void) | null, msg: string, values = input, base = initial, seen = seenAt) => {
@@ -75,6 +76,17 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
 
   const resultReady = result === 'success_note' || result === 'failed' ? resultNote.trim() !== '' : result === 'rescheduled' ? newDate !== '' && newDate !== execDate : true;
 
+  /** Save the fields, plus the result when one is filled in. */
+  const saveAll = () => {
+    if (!result || !showResultButtons) return run(null, isNew ? 'Deployment added' : 'Saved');
+    if (!resultReady) return;
+    run(
+      (d, seen) => (result === 'rescheduled' ? rescheduleDeploy(d, rowId, newDate, resultNote, me) : setDeployOutcome(d, rowId, result, resultNote, me, seen)),
+      result === 'rescheduled' ? 'Rescheduled' : 'Result saved',
+    );
+  };
+  const unfinished = result !== null && showResultButtons && !resultReady;
+
   return (
     <>
     <Modal label={isNew ? 'New deployment' : 'Deployment'} dirty={dirty} onClose={onClose}>
@@ -82,7 +94,7 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          run(null, isNew ? 'Deployment added' : 'Saved');
+          saveAll();
         }}
       >
         <div className="row between">
@@ -95,11 +107,11 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
         <div className="stack">
           <label>
             CRQ / SR number *
-            <input autoFocus className="mono" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="CRQ000000012394 or SR…" />
+            <input autoFocus className="mono" readOnly={saving} value={ref} onChange={(e) => setRef(e.target.value)} placeholder="CRQ000000012394 or SR…" />
           </label>
           <label>
             Related email
-            <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email subject" />
+            <input readOnly={saving} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email subject" />
           </label>
           <label>
             Execution date *
@@ -107,7 +119,7 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
           </label>
           <label>
             Additional notes
-            <textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything shift 2 and shift 3 need to know" />
+            <textarea rows={4} readOnly={saving} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything shift 2 and shift 3 need to know" />
           </label>
         </div>
 
@@ -165,6 +177,7 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
                       {result === 'success_note' || result === 'failed' ? 'Note *' : 'Note (optional)'}
                       <textarea
                         rows={3}
+                        readOnly={saving}
                         value={resultNote}
                         onChange={(e) => setResultNote(e.target.value)}
                         placeholder={result === 'rescheduled' ? 'Why it moved' : result === 'canceled' ? 'Why it was canceled' : result === 'failed' ? 'What went wrong, and what happens next' : 'What happened during the deployment'}
@@ -178,15 +191,7 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
                         type="button"
                         className="primary small"
                         disabled={!valid || !resultReady || saving}
-                        onClick={() =>
-                          run(
-                            (d, seen) =>
-                              result === 'rescheduled'
-                                ? rescheduleDeploy(d, rowId, newDate, resultNote, me)
-                                : setDeployOutcome(d, rowId, result, resultNote, me, seen),
-                            result === 'rescheduled' ? 'Rescheduled' : 'Result saved',
-                          )
-                        }
+                        onClick={saveAll}
                       >
                         Save result
                       </button>
@@ -205,10 +210,11 @@ export default function DeployDialog({ id, onClose }: { id: string; onClose: () 
             </button>
           )}
           <div className="spacer" />
+          {unfinished && <span className="muted small">Finish the result above, or press its Cancel.</span>}
           <button type="button" className="ghost" onClick={close}>
             Cancel
           </button>
-          <button className="primary" disabled={!valid || saving}>
+          <button className="primary" disabled={!valid || saving || unfinished}>
             {saving ? (
               <>
                 <span className="spinner" /> Saving…

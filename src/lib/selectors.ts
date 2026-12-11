@@ -64,8 +64,8 @@ export function snippet(text: string, needle: string, around = 40): [string, str
 /** A deployment is closed only once it has a result. */
 export const isDeployClosed = (d: Deploy) => !!d.outcome;
 
-/** Its execution date has passed (WIB) but nobody recorded how it went. */
-export const needsResult = (d: Deploy, now = Date.now()) => !d.outcome && !!d.exec_date && d.exec_date < todayWib(now);
+/** Nobody recorded how it went, and the shift 3 that executes it is over (07:00 WIB the next day). */
+export const needsResult = (d: Deploy, now = Date.now()) => !d.outcome && !!d.exec_date && d.exec_date < todayWib(now - 7 * 3_600_000);
 
 export type Period = 'all' | 'this-month' | 'last-month';
 

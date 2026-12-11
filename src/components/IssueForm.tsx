@@ -33,7 +33,7 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
       await mutate((d) => {
         const other = findOpenByTicket(d, ticket);
         if (other && other.id !== rowId && other.id !== knownDup) throw new DuplicateError(other);
-        createItem(d, { id: rowId, subject, ticket_id: ticket, raised_by: raisedBy });
+        createItem(d, { id: rowId, subject, ticket_id: ticket, raised_by: raisedBy, author: me });
       });
     } catch (e) {
       if (e instanceof DuplicateError) setClash(e.item);
@@ -70,6 +70,7 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
             Email subject *
             <input
               autoFocus
+              readOnly={saving}
               value={subject}
               onChange={(e) => {
                 setSubject(e.target.value);
@@ -82,11 +83,11 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
           </label>
           <label>
             Ticket no.
-            <input className="mono" value={ticket} onChange={(e) => setTicket(e.target.value)} placeholder="INCM-YYYYMMDD-NNNNNNNN" />
+            <input className="mono" readOnly={saving} value={ticket} onChange={(e) => setTicket(e.target.value)} placeholder="INCM-YYYYMMDD-NNNNNNNN" />
           </label>
           <label>
             Raised by *
-            <input value={raisedBy} onChange={(e) => setRaisedBy(e.target.value)} placeholder="Your name" />
+            <input readOnly={saving} value={raisedBy} onChange={(e) => setRaisedBy(e.target.value)} placeholder="Your name" />
           </label>
         </div>
         {dup && (

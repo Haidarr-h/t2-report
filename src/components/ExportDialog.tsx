@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../context';
 import { hoText, xlsxSheets } from '../lib/export';
-import { nextShiftNo, shiftAt, todayWib, type ShiftNo } from '../lib/shift';
+import { handoverShift, nextShiftNo, todayWib, type ShiftNo } from '../lib/shift';
 import { IconDownload } from './Icons';
 import Modal from './Modal';
 
@@ -11,7 +11,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
   const [perItem, setPerItem] = useState(3);
   const [from, setFrom] = useState<ShiftNo | undefined>(); // undefined = automatic
   const [mark, setMark] = useState(true);
-  const auto = shiftAt(now).no;
+  const auto = handoverShift(now).no;
   const [closedSince, setClosedSince] = useState(todayWib(now).slice(0, 8) + '01');
   const [downloading, setDownloading] = useState(false);
   const text = useMemo(() => hoText(db, now, perItem, from, mark), [db, now, perItem, from, mark]);

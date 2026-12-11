@@ -67,6 +67,9 @@ const DELETED = '#deleted';
 
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/';
 
+/** Give up on a request that gets no answer. Saving again is safe: forms keep the same ids. */
+const TIMEOUT_MS = 30_000;
+
 type Table = keyof DB;
 /** One value, stored as plain text (like valueInputOption=RAW). '' empties the cell. */
 const cell = (v: string) => (v === '' ? {} : { userEnteredValue: { stringValue: v } });
@@ -86,8 +89,12 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
   async function call<T = unknown>(path: string, init?: RequestInit): Promise<T> {
     const token = getToken();
     if (!token) throw new SheetsError(401, 'Your Google session expired. Please sign in again.');
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), TIMEOUT_MS);
+    try {
     const res = await fetch(API + spreadsheetId + path, {
       ...init,
+      signal: stop.signal,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     });
     if (!res.ok) {
@@ -102,7 +109,13 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
         msg = "Your Google account doesn't have access to the T2 Report sheet. Ask the sheet owner to share it with you.";
       throw new SheetsError(res.status, msg);
     }
-    return res.json() as Promise<T>;
+    return (await res.json()) as T;
+    } catch (e) {
+      if (stop.signal.aborted) throw new Error('Google did not answer within 30 seconds. Check your connection and try again.');
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Make sure all tabs exist (with headers). */

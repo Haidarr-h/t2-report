@@ -42,6 +42,9 @@ export function latestShift(no: ShiftNo, ms = Date.now()): ShiftInfo {
   return s;
 }
 
+/** The shift that is handing over: the running one, or for its first 30 minutes the one that just ended. */
+export const handoverShift = (ms = Date.now()): ShiftInfo => shiftAt(ms - H / 2);
+
 /** Ack windows open 1h before each shift ends: 06:00, 14:00 and 22:00 WIB. Returns the latest start at or before `ms`. */
 export function ackWindowStart(ms = Date.now()): number {
   const w = ms + OFF;

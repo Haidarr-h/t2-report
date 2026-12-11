@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { parseScheduleCsv, clearSchedule, removePerson, importSchedule, generateNextWeek, saveShift, shiftTeam, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, restoreDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findClosedByTicket, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { addUpdate, parseScheduleCsv, clearSchedule, removePerson, importSchedule, generateNextWeek, saveShift, shiftTeam, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, restoreDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findClosedByTicket, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
@@ -204,8 +204,9 @@ describe('closed filter', () => {
 describe('export shift', () => {
   it('is automatic, or can be overridden to the shift that just ended', () => {
     const ms = Date.parse('2026-12-09T07:05:00+07:00');
-    const head = (from?: 1 | 2 | 3) => hoText(emptyDB(), ms, 3, from).split('\n')[0];
-    expect(head()).toBe('HO Shift 1 ke Shift 2 (09/12/2026) :');
+    const head = (from?: 1 | 2 | 3, t = ms) => hoText(emptyDB(), t, 3, from).split('\n')[0];
+    expect(head()).toBe('HO Shift 3 ke Shift 1 (08/12/2026) :'); // first 30 minutes: the shift that just ended
+    expect(head(undefined, ms + 25 * 60_000)).toBe('HO Shift 1 ke Shift 2 (09/12/2026) :');
     expect(head(3)).toBe('HO Shift 3 ke Shift 1 (08/12/2026) :');
     expect(head(2)).toBe('HO Shift 2 ke Shift 3 (08/12/2026) :');
     expect(head(1)).toBe('HO Shift 1 ke Shift 2 (09/12/2026) :');
@@ -552,6 +553,10 @@ describe('export', () => {
         '> 08/12 16:30: Cleaned /tmp',
         '  now 70%',
         '',
+        'Closed this shift :',
+        '',
+        '1. Old one',
+        '',
       ].join('\n'),
     );
     expect(hoText(db, Date.now(), 0)).toContain('> 08/12 16:30: Sudah FU');
@@ -602,6 +607,8 @@ describe('what changed this shift', () => {
     expect(hoText(db)).not.toContain('[NEW]');
     // Exported late: still everything since the chosen shift started.
     at('2026-12-08T23:10:00+07:00');
+    expect(hoText(db, Date.now(), 3, undefined, true)).toContain('[NEW] brand new');
+    at('2026-12-08T23:40:00+07:00');
     expect(hoText(db, Date.now(), 3, undefined, true)).not.toContain('[NEW]');
     expect(hoText(db, Date.now(), 3, 2, true)).toContain('[NEW] brand new');
   });
@@ -667,7 +674,8 @@ describe('ack', () => {
     const db = emptyDB();
     const id = createItem(db, { subject: 'Disk 90%', ticket_id: '', raised_by: 'Haidar' });
     const item = db.items[0];
-    expect(needsAck(item, ms('2026-12-09T10:00:00+07:00'))).toBe(true); // never acked
+    expect(needsAck(item, ms('2026-12-09T10:00:00+07:00'))).toBe(true); // only acked by creating it, in an earlier window
+    expect(needsAck(item, ms('2026-12-08T13:59:00+07:00'))).toBe(false);
     vi.setSystemTime(ms('2026-12-09T14:20:00+07:00'));
     const before = item.last_activity_at;
     ackItem(db, id, 'Raihan');
@@ -696,7 +704,7 @@ describe('ack', () => {
     const by = (id: string) => db.items.find((i) => i.id === id)!;
     expect(by(d)).toMatchObject({ acked_by: 'Naufal', acked_at: '2026-12-09T14:20:00+07:00' });
     expect(by(a).acked_by).toBe('Raihan');
-    expect(by(b).acked_at).toBe('');
+    expect(by(b).acked_by).toBe('Haidar'); // only from creating it
     expect(ackAll(db, 'Naufal')).toBe(0);
   });
 });
@@ -712,12 +720,13 @@ describe('support deploy', () => {
     const d = db.deploys[0];
     expect(d).toMatchObject({ id, ref: 'CRQ000000000001', notes: 'Shift 3 executes', outcome: '', created_by: 'Haidar' });
     expect(needsResult(d, ms('2026-12-10T23:30:00+07:00'))).toBe(false); // still the execution date
-    expect(needsResult(d, ms('2026-12-11T00:00:00+07:00'))).toBe(true); // date passed
+    expect(needsResult(d, ms('2026-12-11T06:59:00+07:00'))).toBe(false); // shift 3 is still executing it
+    expect(needsResult(d, ms('2026-12-11T07:00:00+07:00'))).toBe(true);
     expect(isDeployClosed(d)).toBe(false);
     setDeployOutcome(db, id, 'success_note', ' Rolled back once, then ok ', 'Naufal');
     expect(d).toMatchObject({ outcome: 'success_note', outcome_note: 'Rolled back once, then ok', outcome_by: 'Naufal' });
     expect(isDeployClosed(d)).toBe(true);
-    expect(needsResult(d, ms('2026-12-11T00:00:00+07:00'))).toBe(false);
+    expect(needsResult(d, ms('2026-12-11T07:00:00+07:00'))).toBe(false);
   });
 
   it('rescheduling moves the date, clears the result and logs it in the notes', () => {
@@ -939,5 +948,45 @@ describe('two people editing one shift', () => {
     expect(() => saveShift(db, D, 'S1', base, { team: [], leave: [], off: true }, 'B')).toThrow(ConflictError);
     saveShift(db, D, 'S1', shiftTeam(db, D, 'S1'), { team: [], leave: [], off: true }, 'B');
     expect(shiftTeam(db, D, 'S1')).toEqual({ team: [], leave: [], off: true });
+  });
+});
+
+describe('second check fixes', () => {
+  it('a written update is refused on a closed issue, but a retry of a saved one is not', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'Typed', author: 'Signed in' });
+    expect(db.notes[0].author).toBe('Signed in');
+    addUpdate(db, id, { id: 'u1', author: 'A', body: 'one' });
+    closeItem(db, id, 'B');
+    expect(() => addUpdate(db, id, { id: 'u2', author: 'A', body: 'two' })).toThrow(SaveStopped);
+    addUpdate(db, id, { id: 'u1', author: 'A', body: 'one' });
+    expect(db.notes.filter((n) => n.kind === 'note')).toHaveLength(1);
+  });
+  it('rewording the pending reason does not restart the 48h; removing the remind date does', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+    setPending(db, id, { reason: 'wait', remind_at: '' }, 'A');
+    vi.setSystemTime(Date.parse('2026-12-10T11:00:00+07:00'));
+    setPending(db, id, { reason: 'wait vendor', remind_at: '' }, 'A');
+    expect(followUp(db.items[0])).toBe('stale');
+    setPending(db, id, { reason: 'wait vendor', remind_at: '2026-12-20' }, 'A');
+    setPending(db, id, { reason: 'wait vendor', remind_at: '' }, 'A');
+    expect(followUp(db.items[0])).toBeNull();
+  });
+  it('finds the same ticket in another case, and can skip the issue itself', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: 'INCM-1', raised_by: 'A' });
+    expect(findOpenByTicket(db, ' incm-1 ')?.id).toBe(id);
+    expect(findOpenByTicket(db, 'incm-1', id)).toBeUndefined();
+    closeItem(db, id, 'A');
+    expect(findClosedByTicket(db, 'incm-1')?.id).toBe(id);
+  });
+  it('a holiday Monday does not leave next week empty', () => {
+    const db = emptyDB();
+    for (let d = 5; d <= 9; d++)
+      for (const [s, n] of [['S1', 'A'], ['S2', 'B'], ['S3', 'C']]) setShiftPeople(db, `2026-10-0${d}`, s, [d === 5 ? 'OFF' : n], 'x');
+    generateNextWeek(db, '2026-10-07', 'Me');
+    const on = (d: string) => ['S1', 'S2', 'S3'].map((s) => peopleOn(db, d, s).join()).join('|');
+    expect(['2026-10-12', '2026-10-13', '2026-10-17', '2026-10-18'].map(on)).toEqual(['B|C|A', 'B|C|A', '|C|', 'B||']);
   });
 });

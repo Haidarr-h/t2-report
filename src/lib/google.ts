@@ -52,9 +52,28 @@ function write(s: Saved | null) {
 /** Signed in again with a different account than the one that was working. */
 export class WrongAccount extends Error {}
 
+const valid = (s: Saved | null) => !!s && s.expiresAt - 60_000 > Date.now();
+
+/** Use the sign-in another tab stored, if it's for the same account. */
+function adopt(): boolean {
+  const other = read();
+  if (!saved || !valid(other) || other!.user.email !== saved.user.email) return false;
+  saved = other;
+  return true;
+}
+
 /** A valid access token, or null when signed out / expired (with a 1-minute safety margin). */
 export function accessToken(): string | null {
-  return saved && saved.expiresAt - 60_000 > Date.now() ? saved.accessToken : null;
+  return saved && (valid(saved) || adopt()) ? saved.accessToken : null;
+}
+
+/** Calls `onSignIn` when the same account signs in again in another tab. Returns a function that stops watching. */
+export function watchOtherTabs(onSignIn: (u: GoogleUser) => void): () => void {
+  const h = (e: StorageEvent) => {
+    if (e.key === TOKEN_KEY && adopt()) onSignIn(saved!.user);
+  };
+  window.addEventListener('storage', h);
+  return () => window.removeEventListener('storage', h);
 }
 
 /** The last signed-in user, even if the token expired (used to pre-select the account on re-sign-in). */

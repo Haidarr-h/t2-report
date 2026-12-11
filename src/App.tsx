@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppCtx, type Ctx } from './context';
-import { accessToken, googleConfigured, lastUser, renewSoon, SHEET_ID, signOut, type GoogleUser } from './lib/google';
+import { accessToken, googleConfigured, lastUser, renewSoon, SHEET_ID, signOut, watchOtherTabs, type GoogleUser } from './lib/google';
 import { localStore, sheetsStore, SheetsError, type Store } from './lib/store';
 import { ConflictError, SaveStopped } from './lib/merge';
 import { DuplicateError } from './lib/ops';
@@ -98,19 +98,30 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  /** Session expired → sign-in bar. No access → back to the sign-in screen. (Data in the sheet is untouched.) */
+  /** Session expired → sign-in bar. No access → the sign-in screen, or only a message when already working (so nothing typed is lost). */
   const handleError = useCallback((e: unknown, what: string) => {
     if (e instanceof SheetsError && e.status === 401) return expire();
-    if (e instanceof SheetsError && (e.status === 403 || e.status === 404)) return setAuth({ state: 'signed-out', expired: false, error: e.message });
+    if (e instanceof SheetsError && (e.status === 403 || e.status === 404) && !loaded.current) return setAuth({ state: 'signed-out', expired: false, error: e.message });
     setError(`${what}: ${(e as Error).message ?? String(e)}`);
   }, [expire]);
+
+  /** Which answers are newest: a refresh that started before a save (or after a newer refresh) must not replace it. */
+  const order = useRef({ loads: 0, shown: 0, saved: 0, saving: 0, overlap: false });
 
   const reload = useCallback(async () => {
     if (!signedIn) return;
     if (googleConfigured && !accessToken()) return expire();
+    const o = order.current;
+    const no = ++o.loads;
+    const saved = o.saved;
     try {
-      setDb(await store.load());
+      const fresh = await store.load();
+      if (saved === o.saved && no > o.shown) {
+        o.shown = no;
+        setDb(fresh);
+      }
       setError('');
+      setExpired(false);
     } catch (e) {
       handleError(e, 'Could not load data');
     }
@@ -144,6 +155,17 @@ export default function App() {
     };
   }, [signedIn, reload, notify]);
 
+  // Signed in again in another tab: this one can go on too.
+  useEffect(() => {
+    if (!googleConfigured) return;
+    return watchOtherTabs((u) => {
+      if (loaded.current) {
+        setExpired(false);
+        reload();
+      } else setAuth((a) => (a.state === 'signed-out' && a.expired ? { state: 'signed-in', user: u } : a));
+    });
+  }, [reload]);
+
   // Renew the Google token shortly before it expires. Only on a click (never while typing), because it opens a popup.
   useEffect(() => {
     if (!signedIn || !googleConfigured) return;
@@ -162,10 +184,14 @@ export default function App() {
 
   const mutate = useCallback(
     async (fn: (db: DB) => void) => {
+      const o = order.current;
+      if (++o.saving > 1) o.overlap = true;
       setPending((n) => n + 1);
       setSaveError('');
       try {
-        setDb(await store.mutate(fn));
+        const fresh = await store.mutate(fn);
+        o.saved++;
+        setDb(fresh);
         setError('');
       } catch (e) {
         // Nothing was written: the popup that saved asks what to do, or a message says why.
@@ -179,6 +205,10 @@ export default function App() {
         throw e;
       } finally {
         setPending((n) => n - 1);
+        if (--o.saving === 0 && o.overlap) {
+          o.overlap = false; // two saves at once: one's answer may not have the other's change
+          reload();
+        }
       }
     },
     [store, handleError, reload, toast],
@@ -214,7 +244,28 @@ export default function App() {
       />
     );
   }
-  if (!db) return <div className="loading muted">{error || 'Loading data…'}</div>;
+  if (!db)
+    return (
+      <div className="loading muted" style={{ textAlign: 'center' }}>
+        {error ? (
+          <div>
+            <p role="alert">{error}</p>
+            <div className="row" style={{ justifyContent: 'center' }}>
+              <button className="primary" onClick={refresh} disabled={refreshing}>
+                {refreshing ? 'Loading…' : 'Try again'}
+              </button>
+              {googleConfigured && (
+                <button className="ghost" onClick={doSignOut}>
+                  Sign out
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          'Loading data…'
+        )}
+      </div>
+    );
 
   const ctx: Ctx = {
     db,

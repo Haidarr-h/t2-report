@@ -23,6 +23,7 @@ export function demoData(me: string, now = Date.now()): DB {
     const id = createItem(db, { subject, ticket_id: ticket, raised_by: raisedBy });
     const item = db.items.at(-1)!;
     backdate(created);
+    db.items.at(-1)!.acked_at = ago(created); // creating it was its first ack
     item.created_at = item.updated_at = item.last_activity_at = ago(created);
     for (const [hours, author, body] of updates) {
       addNote(db, id, { author, body });
