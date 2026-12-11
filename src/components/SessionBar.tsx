@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { signIn, type GoogleUser } from '../lib/google';
+import { lastUser, signIn, WrongAccount, type GoogleUser } from '../lib/google';
 
 /** Shown when the Google session expires: the page stays open, so nothing typed is lost. Sits above popups. */
 export default function SessionBar({ onSignedIn }: { onSignedIn: (u: GoogleUser) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [pick, setPick] = useState(false);
 
   // Makes room for the bar (see --bar in styles.css).
   useEffect(() => {
@@ -16,9 +17,10 @@ export default function SessionBar({ onSignedIn }: { onSignedIn: (u: GoogleUser)
     setBusy(true);
     setErr('');
     try {
-      onSignedIn(await signIn());
+      onSignedIn(await signIn(lastUser()?.email, pick));
     } catch (e) {
       setErr((e as Error).message);
+      setPick(e instanceof WrongAccount); // next time, show the account chooser
       setBusy(false);
     }
   };

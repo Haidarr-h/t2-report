@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { parseScheduleCsv, clearSchedule, removePerson, importSchedule, generateNextWeek, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { addUpdate, parseScheduleCsv, clearSchedule, removePerson, importSchedule, generateNextWeek, saveShift, shiftTeam, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, restoreDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findClosedByTicket, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
-import { shortName, leaveOn, workingOn, closedIn, followUp, isDeployClosed, isOffDay, isStale, lastUpdate, needsAck, needsResult, notesOf, peopleOn, sameName, weekOf } from './selectors';
+import { shortName, leaveOn, workingOn, closedIn, followUp, isDeployClosed, isOffDay, isStale, lastUpdate, needsAck, needsResult, notesOf, peopleOn, sameName, weekOf, searchNotes, snippet } from './selectors';
 import { ackWindowStart, shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
+import { ConflictError, SaveStopped } from './merge';
 import { TABLES, type DB } from './types';
 
 const WIB_8_DEC_10AM = Date.parse('2026-12-08T10:00:00+07:00');
@@ -116,13 +117,14 @@ describe('issue flow', () => {
     addNote(db, id, { author: 'A', body: 'oops, wrong issue' });
     expect(isStale(db.items[0])).toBe(false);
 
-    deleteNote(db, db.notes.at(-1)!.id);
-    expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'real FU']);
+    deleteNote(db, db.notes.at(-1)!.id, 'B');
+    expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'real FU', expect.stringMatching(/^Entry by \w+, \d\d\/\d\d \d\d:\d\d, deleted$/)]);
+    expect(db.notes.at(-1)).toMatchObject({ kind: 'system', author: 'B' });
     expect(db.items[0].last_activity_at).toBe('2026-12-09T10:00:00+07:00');
     expect(isStale(db.items[0])).toBe(true);
 
-    deleteNote(db, db.notes[0].id); // automatic entry: refused
-    expect(db.notes).toHaveLength(2);
+    deleteNote(db, db.notes[0].id, 'B'); // automatic entry: refused
+    expect(db.notes).toHaveLength(3);
   });
 
   it('flags open issues with no update for more than 48h', () => {
@@ -181,7 +183,7 @@ describe('48h clock', () => {
     setPending(db, id, { reason: 'Wait', remind_at: '' }, 'A');
     vi.setSystemTime(Date.parse('2026-12-12T09:00:00+07:00'));
     addNote(db, id, { author: 'A', body: 'oops' });
-    deleteNote(db, db.notes.at(-1)!.id);
+    deleteNote(db, db.notes.at(-1)!.id, 'A');
     expect(item.last_activity_at).toBe('2026-12-11T09:00:00+07:00');
   });
 });
@@ -202,8 +204,9 @@ describe('closed filter', () => {
 describe('export shift', () => {
   it('is automatic, or can be overridden to the shift that just ended', () => {
     const ms = Date.parse('2026-12-09T07:05:00+07:00');
-    const head = (from?: 1 | 2 | 3) => hoText(emptyDB(), ms, 3, from).split('\n')[0];
-    expect(head()).toBe('HO Shift 1 ke Shift 2 (09/12/2026) :');
+    const head = (from?: 1 | 2 | 3, t = ms) => hoText(emptyDB(), t, 3, from).split('\n')[0];
+    expect(head()).toBe('HO Shift 3 ke Shift 1 (08/12/2026) :'); // first 30 minutes: the shift that just ended
+    expect(head(undefined, ms + 25 * 60_000)).toBe('HO Shift 1 ke Shift 2 (09/12/2026) :');
     expect(head(3)).toBe('HO Shift 3 ke Shift 1 (08/12/2026) :');
     expect(head(2)).toBe('HO Shift 2 ke Shift 3 (08/12/2026) :');
     expect(head(1)).toBe('HO Shift 1 ke Shift 2 (09/12/2026) :');
@@ -257,42 +260,103 @@ describe('sheet sync', () => {
     });
   });
 
-  it('a teammate deleting a row during our save does not make us overwrite another row', async () => {
+  /** A stand-in for the Google Sheet. `hooks.beforeWrite` runs once, just before the next save is written. */
+  function fakeSheet() {
     const tabs: Record<string, string[][]> = Object.fromEntries(Object.values(TABLES).map((t) => [t.tab, [[...t.cols]]]));
-    let beforeWrite: (() => Promise<unknown>) | null = null;
+    const names = Object.keys(tabs);
+    const hooks: { beforeWrite: (() => Promise<unknown>) | null; failAfterWrite: boolean } = { beforeWrite: null, failAfterWrite: false };
+    const texts = (row: { values: { userEnteredValue?: { stringValue: string } }[] }) => row.values.map((v) => v.userEnteredValue?.stringValue ?? '');
     vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
       const path = decodeURIComponent(url.split('/spreadsheets/SHEET')[1]);
       const body = init?.body ? JSON.parse(init.body) : null;
       const reply = (x: unknown) => ({ ok: true, json: async () => structuredClone(x) });
-      if (path.startsWith('?fields')) return reply({ sheets: Object.keys(tabs).map((title) => ({ properties: { title } })) });
+      if (path.startsWith('?fields')) return reply({ sheets: names.map((title, i) => ({ properties: { title, sheetId: i + 10 } })) });
       if (path.startsWith('/values:batchGet')) return reply({ valueRanges: Object.values(TABLES).map((t) => ({ values: tabs[t.tab] })) });
-      const append = path.match(/^\/values\/(\w+)!A1:append/);
-      if (append) return reply(tabs[append[1]].push(...body.values));
-      if (path === '/values:batchUpdate') {
-        const hook = beforeWrite;
-        beforeWrite = null;
+      if (path === ':batchUpdate') {
+        const hook = hooks.beforeWrite;
+        hooks.beforeWrite = null;
         await hook?.();
-        for (const { range, values } of body.data) {
-          const [tab, cell] = range.split('!A');
-          tabs[tab][Number(cell) - 1] = values[0];
+        for (const { updateCells: u, appendCells: a } of body.requests) {
+          if (a) tabs[names[a.sheetId - 10]].push(...a.rows.map(texts));
+          else {
+            const row = (tabs[names[u.range.sheetId - 10]][u.range.startRowIndex] ??= []);
+            texts(u.rows[0]).forEach((v, i) => (row[u.range.startColumnIndex + i] = v));
+          }
+        }
+        if (hooks.failAfterWrite) {
+          hooks.failAfterWrite = false;
+          throw new TypeError('Failed to fetch');
         }
         return reply({});
       }
       throw new Error('unexpected call ' + path);
     });
+    const me = sheetsStore('SHEET', () => 'token');
+    const teammate = sheetsStore('SHEET', () => 'token');
+    return { tabs, hooks, me, teammate };
+  }
+
+  it('two people changing the same issue in the same second: closing it is not undone by an update', async () => {
+    const { hooks, me, teammate } = fakeSheet();
     try {
-      const me = sheetsStore('SHEET', () => 'token');
-      const teammate = sheetsStore('SHEET', () => 'token');
+      let id = '';
+      await me.mutate((db) => void (id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' })));
+      hooks.beforeWrite = () => teammate.mutate((db) => closeItem(db, id, 'B'));
+      await me.mutate((db) => addNote(db, id, { author: 'A', body: 'still checking' }));
+      const db = await me.load();
+      expect(db.items[0]).toMatchObject({ status: 'closed', closed_by: 'B' });
+      expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'Issue closed', 'still checking']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('editing an entry while a teammate deletes it does not bring it back', async () => {
+    const { hooks, me, teammate } = fakeSheet();
+    try {
+      let id = '';
+      await me.mutate((db) => {
+        id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+        addNote(db, id, { id: 'n1', author: 'A', body: 'old' });
+      });
+      hooks.beforeWrite = () => teammate.mutate((db) => deleteNote(db, 'n1', 'B'));
+      await me.mutate((db) => editNote(db, 'n1', { body: 'new' }, 'A'));
+      expect((await me.load()).notes.map((n) => n.body)).toEqual(['Issue created', 'Entry by A, 08/12 10:00, deleted']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('connection lost after Google saved it: saving again does not add it twice', async () => {
+    const { hooks, me } = fakeSheet();
+    const twice = async (fn: (db: DB) => void) => {
+      hooks.failAfterWrite = true;
+      await expect(me.mutate(fn)).rejects.toThrow('Failed to fetch');
+      return me.mutate(fn);
+    };
+    try {
+      await twice((db) => void createItem(db, { id: 'i1', subject: 'x', ticket_id: 'INCM-1', raised_by: 'A' }));
+      await twice((db) => addNote(db, 'i1', { id: 'n1', author: 'A', body: 'update' }));
+      const db = await twice((d) => void saveDeploy(d, 'd1', { ref: 'CRQ1', email: '', notes: '', exec_date: '2026-12-10' }, 'A'));
+      expect([db.items.length, db.notes.length, db.deploys.length]).toEqual([1, 2, 1]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a teammate deleting a row during our save does not make us overwrite another row', async () => {
+    const { hooks, me, teammate } = fakeSheet();
+    try {
       await me.mutate((db) => {
         const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
         for (const body of ['first', 'second', 'third']) addNote(db, id, { author: 'A', body });
       });
       const noteId = (db: DB, body: string) => db.notes.find((n) => n.body === body)!.id;
-      beforeWrite = () => teammate.mutate((db) => deleteNote(db, noteId(db, 'first')));
+      hooks.beforeWrite = () => teammate.mutate((db) => deleteNote(db, noteId(db, 'first'), 'B'));
       await me.mutate((db) => editNote(db, noteId(db, 'second'), { body: 'second, edited' }, 'A'));
       await teammate.mutate((db) => addNote(db, db.items[0].id, { author: 'B', body: 'fourth' }));
       const db = await me.load();
-      expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'second, edited', 'third', 'fourth']);
+      expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'second, edited', 'third', 'Entry by A, 08/12 10:00, deleted', 'fourth']);
       expect(db.items).toHaveLength(1);
     } finally {
       vi.unstubAllGlobals();
@@ -311,6 +375,71 @@ describe('sheet sync', () => {
 });
 
 const at = (iso: string) => vi.setSystemTime(Date.parse(iso));
+
+describe('two people editing the same thing', () => {
+  const clashOf = (fn: () => void) => {
+    try {
+      fn();
+    } catch (e) {
+      if (e instanceof ConflictError) return e.theirs;
+      throw e;
+    }
+    return null;
+  };
+
+  it('notes: asks when someone saved since you started, not otherwise', () => {
+    const db = emptyDB();
+    setExtra(db, 'first', 'A', '');
+    expect(clashOf(() => setExtra(db, 'mine', 'B', ''))).toEqual({ body: 'first' });
+    expect(db.extras[0].body).toBe('first');
+    expect(clashOf(() => setExtra(db, 'first', 'B', ''))).toBeNull(); // the same text
+    setExtra(db, 'mine', 'B', 'first');
+    expect(db.extras[0].body).toBe('mine');
+  });
+
+  it('deployment: different fields are both kept, the same field asks, a deleted one does not come back', () => {
+    const db = emptyDB();
+    const base = { ref: 'CRQ1', email: 'Mail', notes: '', exec_date: '2026-12-10' };
+    const id = saveDeploy(db, null, base, 'A');
+    saveDeploy(db, id, { ...base, notes: 'theirs' }, 'B', base);
+    saveDeploy(db, id, { ...base, exec_date: '2026-12-12' }, 'A', base);
+    expect(db.deploys[0]).toMatchObject({ notes: 'theirs', exec_date: '2026-12-12' });
+    expect(clashOf(() => saveDeploy(db, id, { ...base, notes: 'mine' }, 'A', base))).toEqual({ notes: 'theirs' });
+    setDeployOutcome(db, id, 'success', '', 'B', '');
+    expect(clashOf(() => setDeployOutcome(db, id, 'canceled', 'not ready', 'A', ''))).toEqual({ outcome: 'Success' });
+    expect(clashOf(() => setDeployOutcome(db, id, 'success', '', 'A', ''))).toBeNull();
+    const seen = db.deploys[0].outcome_at;
+    at('2026-12-08T11:00:00+07:00');
+    deleteDeploy(db, id, 'B');
+    expect(() => saveDeploy(db, id, base, 'A', base, seen)).toThrow(SaveStopped);
+    expect(db.deploys[0].outcome).toBe('deleted');
+  });
+
+  it('issue: details, pending and timeline entries', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+    const base = { subject: 'x', ticket_id: '', raised_by: 'A' };
+    editItem(db, id, { ...base, ticket_id: 'INCM-1' }, 'B', base);
+    editItem(db, id, { ...base, subject: 'y' }, 'A', base);
+    expect(db.items[0]).toMatchObject({ subject: 'y', ticket_id: 'INCM-1' });
+    expect(clashOf(() => editItem(db, id, { ...base, subject: 'z' }, 'B', base))).toEqual({ subject: 'y' });
+
+    const none = { reason: '', remind_at: '', remind_time: '', quiet: false };
+    setPending(db, id, { ...none, reason: 'Vendor' }, 'A', none);
+    expect(clashOf(() => setPending(db, id, { ...none, reason: 'App owner' }, 'B', none))).toEqual({ reason: 'Vendor' });
+    const seen = { ...none, reason: 'Vendor' };
+    setPending(db, id, { ...seen, remind_at: '2026-12-14', remind_time: '09:00' }, 'B', seen);
+    setPending(db, id, { ...seen, quiet: true }, 'A', seen);
+    expect(db.items[0]).toMatchObject({ pending_reason: 'Vendor', remind_at: '2026-12-14', remind_time: '09:00', follow_up: 'none' });
+    closeItem(db, id, 'B');
+    expect(() => setPending(db, id, { ...none, reason: 'late' }, 'A', none)).toThrow('B closed this issue');
+    reopenItem(db, id, 'B');
+
+    addNote(db, id, { id: 'n1', author: 'A', body: 'old' });
+    editNote(db, 'n1', { body: 'theirs' }, 'B', { body: 'old', author: 'A' });
+    expect(clashOf(() => editNote(db, 'n1', { body: 'mine' }, 'A', { body: 'old', author: 'A' }))).toEqual({ body: 'theirs' });
+  });
+});
 
 describe('pending', () => {
   const make = () => {
@@ -424,6 +553,10 @@ describe('export', () => {
         '> 08/12 16:30: Cleaned /tmp',
         '  now 70%',
         '',
+        'Closed this shift :',
+        '',
+        '1. Old one',
+        '',
       ].join('\n'),
     );
     expect(hoText(db, Date.now(), 0)).toContain('> 08/12 16:30: Sudah FU');
@@ -432,6 +565,79 @@ describe('export', () => {
     expect(sheets.map((s) => [s.name, s.rows.length])).toEqual([['HO', 1], ['Pending', 1], ['Closed', 1], ['Timeline', 7]]);
     expect(sheets[1].rows[0]).toContain('Wait app owner');
     expect(xlsxSheets(db, '2026-12-09')[2].rows).toHaveLength(0);
+  });
+});
+
+describe('closed issue', () => {
+  it('keeps its timeline locked until reopened; the details can still be corrected', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'typo', ticket_id: '', raised_by: 'A' });
+    addNote(db, id, { id: 'n1', author: 'A', body: 'text' });
+    closeItem(db, id, 'A');
+    expect(() => editNote(db, 'n1', { body: 'other' }, 'A')).toThrow('closed');
+    expect(() => deleteNote(db, 'n1', 'A')).toThrow('closed');
+    expect(db.notes.find((n) => n.id === 'n1')?.body).toBe('text');
+    const { closed_at, closed_by } = db.items[0];
+    editItem(db, id, { subject: 'fixed', ticket_id: '', raised_by: 'A' }, 'B');
+    expect(db.items[0]).toMatchObject({ subject: 'fixed', status: 'closed', closed_at, closed_by });
+    reopenItem(db, id, 'A');
+    editNote(db, 'n1', { body: 'other' }, 'A');
+    expect(db.notes.find((n) => n.id === 'n1')?.body).toBe('other');
+  });
+});
+
+describe('what changed this shift', () => {
+  it('marks new and updated issues and deployments since the shift started', () => {
+    const db = emptyDB();
+    at('2026-12-08T08:00:00+07:00');
+    const a = createItem(db, { subject: 'old, updated', ticket_id: '', raised_by: 'A' });
+    createItem(db, { subject: 'old, untouched', ticket_id: '', raised_by: 'A' });
+    const c = createItem(db, { subject: 'old, only renamed', ticket_id: '', raised_by: 'A' });
+    const d = createItem(db, { subject: 'old, now pending', ticket_id: '', raised_by: 'A' });
+    const dep = saveDeploy(db, null, { ref: 'CRQ1', email: '', notes: '', exec_date: '2026-12-10' }, 'A');
+    saveDeploy(db, null, { ref: 'CRQ2', email: '', notes: '', exec_date: '2026-12-10' }, 'A');
+    at('2026-12-08T16:00:00+07:00');
+    addNote(db, a, { author: 'A', body: 'FU' });
+    editItem(db, c, { subject: 'old, renamed', ticket_id: '', raised_by: 'A' }, 'A');
+    setPending(db, d, { reason: 'Vendor', remind_at: '' }, 'A');
+    createItem(db, { subject: 'brand new', ticket_id: '', raised_by: 'A' });
+    saveDeploy(db, dep, { ref: 'CRQ1', email: 'x', notes: '', exec_date: '2026-12-10' }, 'A');
+    const marked = hoText(db, Date.now(), 3, undefined, true);
+    for (const s of ['. [UPDATED] old, updated', '. old, untouched', '. old, renamed', '. [UPDATED] old, now pending', '. [NEW] brand new', '. [UPDATED] CRQ1', '. CRQ2']) expect(marked).toContain(s);
+    expect(hoText(db)).not.toContain('[NEW]');
+    // Exported late: still everything since the chosen shift started.
+    at('2026-12-08T23:10:00+07:00');
+    expect(hoText(db, Date.now(), 3, undefined, true)).toContain('[NEW] brand new');
+    at('2026-12-08T23:40:00+07:00');
+    expect(hoText(db, Date.now(), 3, undefined, true)).not.toContain('[NEW]');
+    expect(hoText(db, Date.now(), 3, 2, true)).toContain('[NEW] brand new');
+  });
+});
+
+describe('search and closed tickets', () => {
+  it('finds words in updates, newest first, but not in automatic entries', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+    addNote(db, id, { author: 'A', body: 'Restart Host-9 done' });
+    addNote(db, id, { author: 'A', body: 'host-9 is full again' });
+    expect(searchNotes(db, 'host-9').get(id)?.body).toBe('host-9 is full again');
+    expect(searchNotes(db, 'issue created').size).toBe(0);
+    expect(snippet('Restart Host-9 done', 'host-9')).toEqual(['Restart ', 'Host-9', ' done']);
+    expect(snippet('a'.repeat(50) + 'host', 'host', 10)![0]).toBe('…' + 'a'.repeat(10));
+    expect(snippet('abc', 'zzz')).toBeNull();
+  });
+
+  it('finds the latest closed issue with the same ticket', () => {
+    const db = emptyDB();
+    const make = () => createItem(db, { subject: 'x', ticket_id: 'INCM-1', raised_by: 'A' });
+    const first = make();
+    closeItem(db, first, 'A');
+    at('2026-12-09T10:00:00+07:00');
+    const second = make();
+    expect(findClosedByTicket(db, ' INCM-1 ')?.id).toBe(first);
+    closeItem(db, second, 'A');
+    expect(findClosedByTicket(db, 'INCM-1')?.id).toBe(second);
+    expect(findClosedByTicket(db, '')).toBeUndefined();
   });
 });
 
@@ -468,7 +674,8 @@ describe('ack', () => {
     const db = emptyDB();
     const id = createItem(db, { subject: 'Disk 90%', ticket_id: '', raised_by: 'Haidar' });
     const item = db.items[0];
-    expect(needsAck(item, ms('2026-12-09T10:00:00+07:00'))).toBe(true); // never acked
+    expect(needsAck(item, ms('2026-12-09T10:00:00+07:00'))).toBe(true); // only acked by creating it, in an earlier window
+    expect(needsAck(item, ms('2026-12-08T13:59:00+07:00'))).toBe(false);
     vi.setSystemTime(ms('2026-12-09T14:20:00+07:00'));
     const before = item.last_activity_at;
     ackItem(db, id, 'Raihan');
@@ -497,7 +704,7 @@ describe('ack', () => {
     const by = (id: string) => db.items.find((i) => i.id === id)!;
     expect(by(d)).toMatchObject({ acked_by: 'Naufal', acked_at: '2026-12-09T14:20:00+07:00' });
     expect(by(a).acked_by).toBe('Raihan');
-    expect(by(b).acked_at).toBe('');
+    expect(by(b).acked_by).toBe('Haidar'); // only from creating it
     expect(ackAll(db, 'Naufal')).toBe(0);
   });
 });
@@ -513,12 +720,13 @@ describe('support deploy', () => {
     const d = db.deploys[0];
     expect(d).toMatchObject({ id, ref: 'CRQ000000000001', notes: 'Shift 3 executes', outcome: '', created_by: 'Haidar' });
     expect(needsResult(d, ms('2026-12-10T23:30:00+07:00'))).toBe(false); // still the execution date
-    expect(needsResult(d, ms('2026-12-11T00:00:00+07:00'))).toBe(true); // date passed
+    expect(needsResult(d, ms('2026-12-11T06:59:00+07:00'))).toBe(false); // shift 3 is still executing it
+    expect(needsResult(d, ms('2026-12-11T07:00:00+07:00'))).toBe(true);
     expect(isDeployClosed(d)).toBe(false);
     setDeployOutcome(db, id, 'success_note', ' Rolled back once, then ok ', 'Naufal');
     expect(d).toMatchObject({ outcome: 'success_note', outcome_note: 'Rolled back once, then ok', outcome_by: 'Naufal' });
     expect(isDeployClosed(d)).toBe(true);
-    expect(needsResult(d, ms('2026-12-11T00:00:00+07:00'))).toBe(false);
+    expect(needsResult(d, ms('2026-12-11T07:00:00+07:00'))).toBe(false);
   });
 
   it('rescheduling moves the date, clears the result and logs it in the notes', () => {
@@ -534,8 +742,16 @@ describe('support deploy', () => {
     expect(db.deploys[0].notes.split('\n')).toHaveLength(2);
     saveDeploy(db, id, { ...input, ref: 'SR123' }, 'Raihan');
     expect(db.deploys[0].ref).toBe('SR123');
-    deleteDeploy(db, id);
-    expect(db.deploys).toHaveLength(0);
+    expect(hoText(db)).toContain('SR123');
+    setDeployOutcome(db, id, 'failed', 'Rolled back', 'Naufal');
+    expect(isDeployClosed(db.deploys[0])).toBe(true);
+    deleteDeploy(db, id, 'Raihan');
+    deleteDeploy(db, id, 'Someone else'); // already deleted
+    expect(db.deploys[0]).toMatchObject({ outcome: 'deleted', outcome_by: 'Raihan', outcome_note: 'Result before: Failed: Rolled back' });
+    expect(hoText(db)).not.toContain('SR123');
+    restoreDeploy(db, id);
+    expect(db.deploys[0]).toMatchObject({ outcome: '', outcome_note: '' });
+    expect(isDeployClosed(db.deploys[0])).toBe(false);
   });
 
   it('HO text lists deployments without a result, oldest date first', () => {
@@ -707,5 +923,70 @@ describe('short names', () => {
     expect(shortName('Muhammad Faishal Khalfani', 14)).toBe('Muhammad F. K.');
     expect(shortName('Muhammad Faishal Khalfani', (s) => s.length <= 40)).toBe('Muhammad Faishal Khalfani'); // wide column: no cut
     expect(shortName('Supercalifragilisticexpialidocious')).toBe('Supercalifragilisticexpialidocious');
+  });
+});
+
+describe('two people editing one shift', () => {
+  const D = '2026-10-05';
+  const start = () => {
+    const db = emptyDB();
+    setShiftPeople(db, D, 'S1', ['Amy', 'Zed'], 'x');
+    return { db, base: shiftTeam(db, D, 'S1') };
+  };
+  it('keeps both when they changed different people', () => {
+    const { db, base } = start();
+    saveShift(db, D, 'S1', base, { ...base, team: ['Amy', 'Zed', 'Bob'] }, 'A');
+    saveShift(db, D, 'S1', base, { team: ['Amy', 'Zed', 'Cid'], leave: ['Zed'], off: false }, 'B');
+    expect(shiftTeam(db, D, 'S1')).toEqual({ team: ['Amy', 'Bob', 'Cid', 'Zed'], leave: ['Zed'], off: false });
+    expect(db.schedule.find((r) => r.name === 'Amy')!.updated_by).toBe('x');
+  });
+  it('asks when it is the same person, or OFF against people', () => {
+    const { db, base } = start();
+    saveShift(db, D, 'S1', base, { ...base, team: ['Amy'] }, 'A'); // Zed removed
+    expect(() => saveShift(db, D, 'S1', base, { ...base, leave: ['Zed'] }, 'B')).toThrow(ConflictError);
+    saveShift(db, D, 'S1', shiftTeam(db, D, 'S1'), { team: ['Amy', 'Bob'], leave: [], off: false }, 'A');
+    expect(() => saveShift(db, D, 'S1', base, { team: [], leave: [], off: true }, 'B')).toThrow(ConflictError);
+    saveShift(db, D, 'S1', shiftTeam(db, D, 'S1'), { team: [], leave: [], off: true }, 'B');
+    expect(shiftTeam(db, D, 'S1')).toEqual({ team: [], leave: [], off: true });
+  });
+});
+
+describe('second check fixes', () => {
+  it('a written update is refused on a closed issue, but a retry of a saved one is not', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'Typed', author: 'Signed in' });
+    expect(db.notes[0].author).toBe('Signed in');
+    addUpdate(db, id, { id: 'u1', author: 'A', body: 'one' });
+    closeItem(db, id, 'B');
+    expect(() => addUpdate(db, id, { id: 'u2', author: 'A', body: 'two' })).toThrow(SaveStopped);
+    addUpdate(db, id, { id: 'u1', author: 'A', body: 'one' });
+    expect(db.notes.filter((n) => n.kind === 'note')).toHaveLength(1);
+  });
+  it('rewording the pending reason does not restart the 48h; removing the remind date does', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+    setPending(db, id, { reason: 'wait', remind_at: '' }, 'A');
+    vi.setSystemTime(Date.parse('2026-12-10T11:00:00+07:00'));
+    setPending(db, id, { reason: 'wait vendor', remind_at: '' }, 'A');
+    expect(followUp(db.items[0])).toBe('stale');
+    setPending(db, id, { reason: 'wait vendor', remind_at: '2026-12-20' }, 'A');
+    setPending(db, id, { reason: 'wait vendor', remind_at: '' }, 'A');
+    expect(followUp(db.items[0])).toBeNull();
+  });
+  it('finds the same ticket in another case, and can skip the issue itself', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: 'INCM-1', raised_by: 'A' });
+    expect(findOpenByTicket(db, ' incm-1 ')?.id).toBe(id);
+    expect(findOpenByTicket(db, 'incm-1', id)).toBeUndefined();
+    closeItem(db, id, 'A');
+    expect(findClosedByTicket(db, 'incm-1')?.id).toBe(id);
+  });
+  it('a holiday Monday does not leave next week empty', () => {
+    const db = emptyDB();
+    for (let d = 5; d <= 9; d++)
+      for (const [s, n] of [['S1', 'A'], ['S2', 'B'], ['S3', 'C']]) setShiftPeople(db, `2026-10-0${d}`, s, [d === 5 ? 'OFF' : n], 'x');
+    generateNextWeek(db, '2026-10-07', 'Me');
+    const on = (d: string) => ['S1', 'S2', 'S3'].map((s) => peopleOn(db, d, s).join()).join('|');
+    expect(['2026-10-12', '2026-10-13', '2026-10-17', '2026-10-18'].map(on)).toEqual(['B|C|A', 'B|C|A', '|C|', 'B||']);
   });
 });

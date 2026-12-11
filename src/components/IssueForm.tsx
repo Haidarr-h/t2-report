@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { useApp } from '../context';
-import { createItem, findOpenByTicket } from '../lib/ops';
+import { createItem, DuplicateError, findClosedByTicket, findOpenByTicket, reopenItem } from '../lib/ops';
+import { fmtWib } from '../lib/shift';
+import { newId } from '../lib/storage';
+import type { Item } from '../lib/types';
 import Modal from './Modal';
 
 const TICKET = /INCM-\d{8}-\d{8}/;
@@ -11,26 +14,55 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
   const [ticket, setTicket] = useState('');
   const [raisedBy, setRaisedBy] = useState(me);
 
-  const dup = findOpenByTicket(db, ticket);
+  // Chosen once, so a retry after a lost connection doesn't add it twice.
+  const [rowId] = useState(newId);
+  /** A teammate added the same ticket just before this was saved. */
+  const [clash, setClash] = useState<Item | null>(null);
+
+  const found = findOpenByTicket(db, ticket);
+  const dup = found?.id === rowId ? undefined : found;
+  const closed = dup ? undefined : findClosedByTicket(db, ticket);
   const valid = subject.trim() && raisedBy.trim();
 
   const dirty = subject.trim() !== '' || ticket.trim() !== '' || raisedBy !== me;
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  /** `knownDup` = the issue with this ticket that the user has already been warned about. */
+  const submit = async (knownDup?: string) => {
     if (!valid || saving) return;
-    let id = '';
-    await mutate((d) => {
-      id = createItem(d, { subject, ticket_id: ticket, raised_by: raisedBy });
-    });
+    try {
+      await mutate((d) => {
+        const other = findOpenByTicket(d, ticket);
+        if (other && other.id !== rowId && other.id !== knownDup) throw new DuplicateError(other);
+        createItem(d, { id: rowId, subject, ticket_id: ticket, raised_by: raisedBy, author: me });
+      });
+    } catch (e) {
+      if (e instanceof DuplicateError) setClash(e.item);
+      return; // anything else: the error banner already shows it
+    }
     toast('Issue created');
+    onClose(rowId);
+  };
+
+  const reopen = async (id: string) => {
+    try {
+      await mutate((d) => reopenItem(d, id, me));
+    } catch {
+      return; // the error is already shown
+    }
+    toast('Issue reopened');
     onClose(id);
   };
 
   return (
+    <>
     <Modal label="New issue" dirty={dirty} onClose={() => onClose()}>
       {(close) => (
-      <form onSubmit={submit}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit(dup?.id);
+        }}
+      >
         <h2>New issue</h2>
         <p className="muted small">Paste the email subject — the INCM ticket number is picked up automatically.</p>
         <div className="stack">
@@ -38,6 +70,7 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
             Email subject *
             <input
               autoFocus
+              readOnly={saving}
               value={subject}
               onChange={(e) => {
                 setSubject(e.target.value);
@@ -50,17 +83,27 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
           </label>
           <label>
             Ticket no.
-            <input className="mono" value={ticket} onChange={(e) => setTicket(e.target.value)} placeholder="INCM-YYYYMMDD-NNNNNNNN" />
+            <input className="mono" readOnly={saving} value={ticket} onChange={(e) => setTicket(e.target.value)} placeholder="INCM-YYYYMMDD-NNNNNNNN" />
           </label>
           <label>
             Raised by *
-            <input value={raisedBy} onChange={(e) => setRaisedBy(e.target.value)} placeholder="Your name" />
+            <input readOnly={saving} value={raisedBy} onChange={(e) => setRaisedBy(e.target.value)} placeholder="Your name" />
           </label>
         </div>
         {dup && (
           <p className="banner warn">
             This ticket is already on an open issue: <strong>{dup.subject}</strong>
           </p>
+        )}
+        {closed && (
+          <div className="banner warn closed-dup">
+            <span className="grow">
+              This ticket was closed{closed.closed_by && ` by ${closed.closed_by}`}, {fmtWib(closed.closed_at)}: <strong>{closed.subject}</strong>
+            </span>
+            <button type="button" className="small" disabled={saving} onClick={() => reopen(closed.id)}>
+              Reopen it instead
+            </button>
+          </div>
         )}
         <div className="row end">
           <button type="button" className="ghost" onClick={close}>
@@ -79,5 +122,37 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
       </form>
       )}
     </Modal>
+    {clash && (
+      <Modal label="This ticket was already added" role="alertdialog" className="card modal confirm-modal" onClose={() => setClash(null)}>
+        {(close) => (
+          <>
+            <h2>This ticket was already added</h2>
+            <p>
+              <strong>{clash.subject}</strong>
+              {clash.raised_by && <span className="muted">, raised by {clash.raised_by}</span>}
+            </p>
+            <p className="muted">Your issue hasn't been saved. Opening theirs discards what you typed.</p>
+            <div className="row end wrap">
+              <button type="button" className="ghost" autoFocus onClick={close}>
+                Go back
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setClash(null);
+                  submit(clash.id);
+                }}
+              >
+                Add anyway
+              </button>
+              <button type="button" className="primary" onClick={() => onClose(clash.id)}>
+                Open theirs
+              </button>
+            </div>
+          </>
+        )}
+      </Modal>
+    )}
+    </>
   );
 }

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context';
+import Modal, { ConfirmDialog } from './Modal';
 import ScheduleDialog from './ScheduleDialog';
+import { SaveStopped } from '../lib/merge';
 import { clearSchedule, generateNextWeek, importSchedule, parseScheduleCsv, removePerson } from '../lib/ops';
 import { isOffDay, leaveOn, peopleOn, workingOn, ROTA_SHIFTS, rosterNames, shortName, weekOf } from '../lib/selectors';
 import { fmtDate, fmtShortDate, shiftAt, todayWib } from '../lib/shift';
+import type { DB } from '../lib/types';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const shiftDate = (d: string, weeks: number) => new Date(Date.parse(d + 'T00:00:00Z') + weeks * 7 * 86_400_000).toISOString().slice(0, 10);
@@ -46,6 +49,7 @@ export default function Schedule() {
   const [edit, setEdit] = useState(false);
   const { cell: measureCell, fits } = useCellFit();
   const [cell, setCell] = useState<{ date: string; shift: string } | null>(null);
+  const [asking, setAsking] = useState<'generate' | 'remove' | 'clear' | null>(null);
   const today = todayWib(now);
   const [anchor, setAnchor] = useState(today);
   const days = weekOf(anchor);
@@ -55,12 +59,14 @@ export default function Schedule() {
   const hasData = dates.length > 0;
 
   /** Fill the week after the one on screen by the rotation (S1 → S3 → S2 → S1). */
-  const generate = async () => {
-    const target = weekOf(shiftDate(anchor, 1));
-    if (db.schedule.some((r) => target.includes(r.date) && ['S1', 'S2', 'S3'].includes(r.shift)) && !window.confirm(`Week of ${fmtShortDate(target[0])} already has a schedule. Replace it with the rotation from this week?`)) return;
+  const target = weekOf(shiftDate(anchor, 1));
+  const isFilled = (d: DB) => d.schedule.some((r) => target.includes(r.date) && ['S1', 'S2', 'S3'].includes(r.shift));
+  const generate = async (replace: boolean) => {
+    setAsking(null);
     try {
       let to: string | null = null;
       await mutate((d) => {
+        if (!replace && isFilled(d)) throw new SaveStopped('A teammate just filled that week. Nothing was changed.');
         to = generateNextWeek(d, anchor, me);
       });
       if (to) {
@@ -73,33 +79,27 @@ export default function Schedule() {
   };
 
   /** Take someone out of the schedule from today on (earlier days stay as they were). */
-  const remove = async () => {
-    const who = window.prompt(`Remove from the schedule, from today (${fmtShortDate(today)}) on. Type the full name exactly:\n\n${rosterNames(db).join('\n')}`);
-    const name = who?.trim();
-    if (!name) return;
-    const match = rosterNames(db).find((n) => n.toLowerCase() === name.toLowerCase());
-    if (!match) return toast('No one with that name in the schedule');
-    if (!window.confirm(`Remove ${match} from every shift from ${fmtShortDate(today)} on?`)) return;
+  const remove = async (name: string) => {
     try {
       let n = 0;
       await mutate((d) => {
-        n = removePerson(d, match, today);
+        n = removePerson(d, name, today);
       });
-      toast(`${match} removed (${n} shift${n === 1 ? '' : 's'})`);
+      setAsking(null);
+      toast(`${name} removed (${n} shift${n === 1 ? '' : 's'})`);
     } catch {
-      /* the error banner already shows it */
+      /* the popup shows it */
     }
   };
 
-  /** Delete the whole schedule, every week. It can't be undone from the app, so it asks first. */
+  /** Delete the whole schedule, every week. It can't be undone from the app. */
   const clearAll = async () => {
-    if (!db.schedule.length) return toast('The schedule is already empty');
-    if (!window.confirm(`Delete the ENTIRE schedule (${db.schedule.length} rows, every week)?\n\nThis can't be undone from the app.`)) return;
     try {
       await mutate((d) => void clearSchedule(d));
+      setAsking(null);
       toast('Schedule cleared');
     } catch {
-      /* the error banner already shows it */
+      /* the popup shows it */
     }
   };
 
@@ -141,17 +141,17 @@ export default function Schedule() {
           </button>
           <div className="spacer" />
           {edit && (
-            <button className="small" onClick={generate} disabled={saving} title="Everyone moves one step: S1 → S3 → S2 → S1">
+            <button className="small" onClick={() => (isFilled(db) ? setAsking('generate') : generate(false))} disabled={saving} title="Everyone moves one step: S1 → S3 → S2 → S1">
               Generate next week
             </button>
           )}
           {edit && (
-            <button className="small danger-text" onClick={clearAll} disabled={saving} title="Delete every schedule row, all weeks">
+            <button className="small danger-text" onClick={() => setAsking('clear')} disabled={saving || !hasData} title="Delete every schedule row, all weeks">
               Clear all
             </button>
           )}
           {edit && (
-            <button className="small" onClick={remove} disabled={saving} title="Take a person out of the schedule from today on">
+            <button className="small" onClick={() => setAsking('remove')} disabled={saving || !hasData} title="Take a person out of the schedule from today on">
               Remove person
             </button>
           )}
@@ -231,7 +231,77 @@ export default function Schedule() {
           </div>
         )}
       </div>
+      {asking === 'generate' && (
+        <ConfirmDialog title="Replace that week?" action="Replace" onConfirm={() => generate(true)} onCancel={() => setAsking(null)}>
+          <p className="muted">The week of {fmtShortDate(target[0])} already has a schedule. It will be replaced with the rotation from this week.</p>
+        </ConfirmDialog>
+      )}
+      {asking === 'remove' && <RemovePerson names={rosterNames(db)} from={fmtShortDate(today)} saving={saving} onRemove={remove} onClose={() => setAsking(null)} />}
+      {asking === 'clear' && <ClearAll rows={db.schedule.length} saving={saving} onClear={clearAll} onClose={() => setAsking(null)} />}
       {cell && <ScheduleDialog date={cell.date} shift={cell.shift} onClose={() => setCell(null)} />}
     </div>
+  );
+}
+
+function RemovePerson({ names, from, saving, onRemove, onClose }: { names: string[]; from: string; saving: boolean; onRemove: (name: string) => void; onClose: () => void }) {
+  const [name, setName] = useState('');
+  return (
+    <Modal label="Remove person" onClose={onClose}>
+      {(close) => (
+        <form onSubmit={(e) => (e.preventDefault(), name && onRemove(name))}>
+          <h2>Remove person</h2>
+          <p className="muted">They come off every shift from today ({from}) on. Earlier days stay as they were.</p>
+          <div className="stack">
+            <label>
+              Who
+              <select autoFocus value={name} onChange={(e) => setName(e.target.value)}>
+                <option value="">Choose a person</option>
+                {names.map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="row end" style={{ marginTop: 14 }}>
+            <button type="button" className="ghost" onClick={close}>
+              Cancel
+            </button>
+            <button className="danger" disabled={!name || saving}>
+              Remove
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+/** Deleting everything asks for a typed word, so it can't happen by a wrong click. */
+function ClearAll({ rows, saving, onClear, onClose }: { rows: number; saving: boolean; onClear: () => void; onClose: () => void }) {
+  const [word, setWord] = useState('');
+  const sure = word.trim().toUpperCase() === 'DELETE';
+  return (
+    <Modal label="Delete the whole schedule?" onClose={onClose}>
+      {(close) => (
+        <form onSubmit={(e) => (e.preventDefault(), sure && !saving && onClear())}>
+          <h2>Delete the whole schedule?</h2>
+          <p className="muted">Every week, for everyone ({rows} rows). This can't be undone from the app.</p>
+          <div className="stack">
+            <label>
+              Type DELETE to confirm
+              <input autoFocus autoComplete="off" value={word} onChange={(e) => setWord(e.target.value)} />
+            </label>
+          </div>
+          <div className="row end" style={{ marginTop: 14 }}>
+            <button type="button" className="ghost" onClick={close}>
+              Cancel
+            </button>
+            <button className="danger" disabled={!sure || saving}>
+              Delete everything
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
   );
 }

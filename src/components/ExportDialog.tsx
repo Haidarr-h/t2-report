@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../context';
 import { hoText, xlsxSheets } from '../lib/export';
-import { nextShiftNo, shiftAt, todayWib, type ShiftNo } from '../lib/shift';
+import { handoverShift, nextShiftNo, todayWib, type ShiftNo } from '../lib/shift';
 import { IconDownload } from './Icons';
 import Modal from './Modal';
 
@@ -10,10 +10,11 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
   const { db, now, toast } = useApp();
   const [perItem, setPerItem] = useState(3);
   const [from, setFrom] = useState<ShiftNo | undefined>(); // undefined = automatic
-  const auto = shiftAt(now).no;
+  const [mark, setMark] = useState(true);
+  const auto = handoverShift(now).no;
   const [closedSince, setClosedSince] = useState(todayWib(now).slice(0, 8) + '01');
   const [downloading, setDownloading] = useState(false);
-  const text = useMemo(() => hoText(db, now, perItem, from), [db, now, perItem, from]);
+  const text = useMemo(() => hoText(db, now, perItem, from, mark), [db, now, perItem, from, mark]);
 
   const copy = async () => {
     try {
@@ -84,6 +85,10 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               <option value={3}>Latest 3</option>
               <option value={0}>All</option>
             </select>
+          </label>
+          <label className="inline check">
+            <input type="checkbox" checked={mark} onChange={(e) => setMark(e.target.checked)} />
+            Mark what changed this shift
           </label>
           <div className="spacer" />
           <button className="primary" onClick={copy}>

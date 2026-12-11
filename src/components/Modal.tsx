@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useApp } from '../context';
 
 // Every popup goes through <Modal>: it keeps keyboard focus inside, gives focus back when it closes,
 // closes on Esc / outside click, and asks before throwing away unsaved text.
@@ -89,6 +90,14 @@ export default function Modal({ label, dirty = false, onClose, role = 'dialog', 
   });
   useWarnOnUnload(dirty);
 
+  const { saveError, clearSaveError } = useApp();
+  const main = role === 'dialog';
+  useEffect(() => {
+    if (!main) return;
+    clearSaveError();
+    return clearSaveError;
+  }, [main, clearSaveError]);
+
   useEffect(() => {
     const el = panel.current!;
     if (prev && prev !== document.body && !prev.closest('[aria-modal]')) opener = prev;
@@ -121,6 +130,11 @@ export default function Modal({ label, dirty = false, onClose, role = 'dialog', 
         }}
       >
         <div ref={panel} className={className} role={role} aria-modal="true" aria-label={label} tabIndex={-1}>
+          {main && saveError && (
+            <div className="banner error modal-error" role="alert">
+              <strong>Not saved.</strong> {saveError.replace(/\.?$/, '.')} Anything you typed is still here, so you can try again.
+            </div>
+          )}
           {children(close)}
         </div>
       </div>
@@ -129,23 +143,51 @@ export default function Modal({ label, dirty = false, onClose, role = 'dialog', 
   );
 }
 
-export function DiscardDialog({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+interface ConfirmProps {
+  title: string;
+  children: ReactNode;
+  /** Text of the button that goes ahead. */
+  action: string;
+  /** Red for deleting, closing or discarding; otherwise the normal blue. */
+  tone?: 'danger' | 'primary';
+  cancel?: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+/** "Are you sure?" Use this instead of the browser's confirm(). The safe button has the focus. */
+export function ConfirmDialog({ title, children, action, tone = 'danger', cancel = 'Cancel', onConfirm, onCancel }: ConfirmProps) {
   return (
-    <Modal label="Discard changes?" role="alertdialog" className="card modal confirm-modal" onClose={onKeep}>
+    <Modal label={title} role="alertdialog" className="card modal confirm-modal" onClose={onCancel}>
       {() => (
         <>
-          <h2>Discard changes?</h2>
-          <p className="muted">What you typed hasn't been saved yet.</p>
+          <h2>{title}</h2>
+          {children}
           <div className="row end">
-            <button type="button" className="danger" onClick={onDiscard}>
-              Discard
+            {tone === 'primary' && (
+              <button type="button" className="ghost" autoFocus onClick={onCancel}>
+                {cancel}
+              </button>
+            )}
+            <button type="button" className={tone} onClick={onConfirm}>
+              {action}
             </button>
-            <button type="button" className="primary" autoFocus onClick={onKeep}>
-              Keep editing
-            </button>
+            {tone === 'danger' && (
+              <button type="button" className="primary" autoFocus onClick={onCancel}>
+                {cancel}
+              </button>
+            )}
           </div>
         </>
       )}
     </Modal>
+  );
+}
+
+export function DiscardDialog({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+  return (
+    <ConfirmDialog title="Discard changes?" action="Discard" cancel="Keep editing" onConfirm={onDiscard} onCancel={onKeep}>
+      <p className="muted">What you typed hasn't been saved yet.</p>
+    </ConfirmDialog>
   );
 }
