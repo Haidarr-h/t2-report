@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import { useApp } from '../context';
+import { OUTCOME_LABEL, outcomeClass } from '../lib/ops';
 import { isDeployClosed, needsResult } from '../lib/selectors';
-import { fmtDate, todayWib } from '../lib/shift';
+import { fmtDate, fmtWib, todayWib } from '../lib/shift';
 import type { Deploy } from '../lib/types';
 import DeployDialog from './DeployDialog';
 import { IconChevronRight } from './Icons';
 
 type Tab = 'open' | 'closed';
-
-export const OUTCOME_LABEL: Record<string, string> = { success: 'Success', success_note: 'Success with note', canceled: 'Canceled' };
 
 /** "Today", "Tomorrow", "in 3 days", "2 days ago" */
 function relDay(date: string, today: string): string {
@@ -32,7 +31,7 @@ export default function Deploys() {
 
   const status = (d: Deploy) =>
     d.outcome ? (
-      <span className={`status ${d.outcome === 'canceled' ? 's-closed' : 's-ok'}`}>{OUTCOME_LABEL[d.outcome] ?? d.outcome}</span>
+      <span className={`status ${outcomeClass(d.outcome)}`}>{OUTCOME_LABEL[d.outcome] ?? d.outcome}</span>
     ) : needsResult(d, now) ? (
       <span className="status s-stale">Needs result</span>
     ) : (
@@ -83,6 +82,11 @@ export default function Deploys() {
                     <td className="col-subject">
                       <div className="cell-title">{d.email || <span className="muted">No related email</span>}</div>
                       {(d.outcome_note || d.notes) && <div className="cell-sub">{d.outcome_note || d.notes.split('\n').at(-1)}</div>}
+                      {d.outcome === 'deleted' && (
+                        <div className="cell-sub">
+                          Deleted by {d.outcome_by || 'unknown'}, {fmtWib(d.outcome_at)}
+                        </div>
+                      )}
                     </td>
                     <td className="col-when">
                       <div>{fmtDate(d.exec_date)}</div>

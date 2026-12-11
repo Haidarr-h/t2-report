@@ -52,8 +52,11 @@ export interface Extra {
 
 export const EXTRA_ID = 'ho-extra';
 
-/** How a deployment went. '' = no result yet. (Rescheduling isn't a result: it moves the date and the item stays open.) */
-export type DeployOutcome = '' | 'success' | 'success_note' | 'canceled';
+/**
+ * How a deployment went. '' = no result yet. (Rescheduling isn't a result: it moves the date and the item stays open.)
+ * 'deleted' = removed from the list by someone; it stays in the Closed tab so there is a record.
+ */
+export type DeployOutcome = '' | 'success' | 'success_note' | 'failed' | 'canceled' | 'deleted';
 
 /** A support deployment: info arrives in shift 1, is handed to shift 2, and shift 3 executes it. */
 export interface Deploy {

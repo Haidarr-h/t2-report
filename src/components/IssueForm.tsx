@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useApp } from '../context';
-import { createItem, findOpenByTicket } from '../lib/ops';
+import { createItem, DuplicateError, findOpenByTicket } from '../lib/ops';
+import { newId } from '../lib/storage';
+import type { Item } from '../lib/types';
 import Modal from './Modal';
 
 const TICKET = /INCM-\d{8}-\d{8}/;
@@ -11,26 +13,44 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
   const [ticket, setTicket] = useState('');
   const [raisedBy, setRaisedBy] = useState(me);
 
-  const dup = findOpenByTicket(db, ticket);
+  // Chosen once, so a retry after a lost connection doesn't add it twice.
+  const [rowId] = useState(newId);
+  /** A teammate added the same ticket just before this was saved. */
+  const [clash, setClash] = useState<Item | null>(null);
+
+  const found = findOpenByTicket(db, ticket);
+  const dup = found?.id === rowId ? undefined : found;
   const valid = subject.trim() && raisedBy.trim();
 
   const dirty = subject.trim() !== '' || ticket.trim() !== '' || raisedBy !== me;
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  /** `knownDup` = the issue with this ticket that the user has already been warned about. */
+  const submit = async (knownDup?: string) => {
     if (!valid || saving) return;
-    let id = '';
-    await mutate((d) => {
-      id = createItem(d, { subject, ticket_id: ticket, raised_by: raisedBy });
-    });
+    try {
+      await mutate((d) => {
+        const other = findOpenByTicket(d, ticket);
+        if (other && other.id !== rowId && other.id !== knownDup) throw new DuplicateError(other);
+        createItem(d, { id: rowId, subject, ticket_id: ticket, raised_by: raisedBy });
+      });
+    } catch (e) {
+      if (e instanceof DuplicateError) setClash(e.item);
+      return; // anything else: the error banner already shows it
+    }
     toast('Issue created');
-    onClose(id);
+    onClose(rowId);
   };
 
   return (
+    <>
     <Modal label="New issue" dirty={dirty} onClose={() => onClose()}>
       {(close) => (
-      <form onSubmit={submit}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit(dup?.id);
+        }}
+      >
         <h2>New issue</h2>
         <p className="muted small">Paste the email subject — the INCM ticket number is picked up automatically.</p>
         <div className="stack">
@@ -79,5 +99,37 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
       </form>
       )}
     </Modal>
+    {clash && (
+      <Modal label="This ticket was already added" role="alertdialog" className="card modal confirm-modal" onClose={() => setClash(null)}>
+        {(close) => (
+          <>
+            <h2>This ticket was already added</h2>
+            <p>
+              <strong>{clash.subject}</strong>
+              {clash.raised_by && <span className="muted">, raised by {clash.raised_by}</span>}
+            </p>
+            <p className="muted">Your issue hasn't been saved. Opening theirs discards what you typed.</p>
+            <div className="row end wrap">
+              <button type="button" className="ghost" autoFocus onClick={close}>
+                Go back
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setClash(null);
+                  submit(clash.id);
+                }}
+              >
+                Add anyway
+              </button>
+              <button type="button" className="primary" onClick={() => onClose(clash.id)}>
+                Open theirs
+              </button>
+            </div>
+          </>
+        )}
+      </Modal>
+    )}
+    </>
   );
 }

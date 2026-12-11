@@ -68,6 +68,10 @@ const DELETED = '#deleted';
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/';
 
 type Table = keyof DB;
+/** One value, stored as plain text (like valueInputOption=RAW). '' empties the cell. */
+const cell = (v: string) => (v === '' ? {} : { userEnteredValue: { stringValue: v } });
+const rowData = (values: string[]) => ({ values: values.map(cell) });
+
 interface Loaded {
   db: DB;
   header: Record<Table, string[]>;
@@ -76,6 +80,8 @@ interface Loaded {
 
 export function sheetsStore(spreadsheetId: string, getToken: () => string | null): Store {
   let tabsReady = false;
+  /** Tab name -> the number Google knows it by. */
+  const tabIds = new Map<string, number>();
 
   async function call<T = unknown>(path: string, init?: RequestInit): Promise<T> {
     const token = getToken();
@@ -102,14 +108,16 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
   /** Make sure all tabs exist (with headers). */
   async function ensureTabs() {
     if (tabsReady) return;
-    const meta = await call<{ sheets: { properties: { title: string } }[] }>('?fields=sheets.properties(title)');
-    const have = new Set(meta.sheets.map((s) => s.properties.title));
-    const missing = Object.values(TABLES).filter((t) => !have.has(t.tab));
+    const meta = await call<{ sheets: { properties: { title: string; sheetId: number } }[] }>('?fields=sheets.properties(title,sheetId)');
+    tabIds.clear();
+    for (const { properties: p } of meta.sheets) tabIds.set(p.title, p.sheetId);
+    const missing = Object.values(TABLES).filter((t) => !tabIds.has(t.tab));
     if (missing.length) {
-      await call(':batchUpdate', {
+      const made = await call<{ replies: { addSheet: { properties: { title: string; sheetId: number } } }[] }>(':batchUpdate', {
         method: 'POST',
         body: JSON.stringify({ requests: missing.map((t) => ({ addSheet: { properties: { title: t.tab, gridProperties: { frozenRowCount: 1 } } } })) }),
       });
+      for (const { addSheet } of made.replies) tabIds.set(addSheet.properties.title, addSheet.properties.sheetId);
       await call('/values:batchUpdate', {
         method: 'POST',
         body: JSON.stringify({ valueInputOption: 'RAW', data: missing.map((t) => ({ range: `${t.tab}!A1`, values: [t.cols] })) }),
@@ -157,33 +165,48 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
       const before = structuredClone(db);
       fn(db);
 
-      const valueUpdates: { range: string; values: string[][] }[] = [];
-      const appends: { tab: string; values: string[][] }[] = [];
+      const requests: object[] = [];
 
       for (const t of Object.keys(TABLES) as Table[]) {
         const { tab, cols } = TABLES[t];
         // Columns the sheet doesn't have yet are added to the end of its header.
         const head = [...header[t]];
+        const sheetId = tabIds.get(tab)!;
+        /** `row` is 1-based, `col` 0-based. */
+        const write = (row: number, col: number, values: string[]) =>
+          requests.push({
+            updateCells: {
+              range: { sheetId, startRowIndex: row - 1, endRowIndex: row, startColumnIndex: col, endColumnIndex: col + values.length },
+              rows: [rowData(values)],
+              fields: 'userEnteredValue',
+            },
+          });
         const extra = cols.filter((c) => !head.includes(c));
-        if (extra.length || !head.length) {
+        if (extra.length) {
+          write(1, head.length, extra);
           head.push(...extra);
-          valueUpdates.push({ range: `${tab}!A1`, values: [head] });
         }
         const toRow = (r: object) => head.map((h) => String((r as Record<string, unknown>)[h] ?? ''));
         const d = diffRows(before[t] as unknown as { id: string }[], db[t] as unknown as { id: string }[], cols);
-        for (const r of d.updates) valueUpdates.push({ range: `${tab}!A${rowOf[t].get(r.id)}`, values: [toRow(r)] });
-        for (const id of d.deletes) valueUpdates.push({ range: `${tab}!A${rowOf[t].get(id)}`, values: [toRow({ id: DELETED })] });
-        if (d.appends.length) appends.push({ tab, values: d.appends.map(toRow) });
+        const old = new Map((before[t] as unknown as { id: string }[]).map((r) => [r.id, toRow(r)]));
+        for (const r of d.updates) {
+          // Only the changed cells, so a teammate saving other cells of this row right now isn't undone.
+          const was = old.get(r.id)!;
+          toRow(r).forEach((v, i) => v !== was[i] && cols.includes(head[i]) && write(rowOf[t].get(r.id)!, i, [v]));
+        }
+        for (const id of d.deletes) write(rowOf[t].get(id)!, 0, toRow({ id: DELETED }));
+        if (d.appends.length) requests.push({ appendCells: { sheetId, rows: d.appends.map((r) => rowData(toRow(r))), fields: 'userEnteredValue' } });
       }
 
-      // 1. edit rows in place (a delete is an edit too), 2. append new rows.
-      if (valueUpdates.length)
-        await call('/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: valueUpdates }) });
-      for (const a of appends)
-        await call(`/values/${encodeURIComponent(a.tab)}!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-          method: 'POST',
-          body: JSON.stringify({ values: a.values }),
-        });
+      // One request: Google applies all of it or none of it.
+      if (requests.length) {
+        try {
+          await call(':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) });
+        } catch (e) {
+          tabsReady = false; // in case a tab was removed and made again
+          throw e;
+        }
+      }
       return db;
     },
   };

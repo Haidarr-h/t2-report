@@ -15,6 +15,9 @@ export interface Ctx {
   /** True while a change is being written to the sheet. */
   saving: boolean;
   toast: (msg: string) => void;
+  /** Why the last save failed. Shown inside the open popup. */
+  saveError: string;
+  clearSaveError: () => void;
   signOut: () => void;
   /** Global search (top bar). */
   q: string;

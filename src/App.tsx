@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppCtx, type Ctx } from './context';
 import { accessToken, googleConfigured, lastUser, SHEET_ID, signOut, type GoogleUser } from './lib/google';
 import { localStore, sheetsStore, SheetsError, type Store } from './lib/store';
+import { ConflictError, SaveStopped } from './lib/merge';
+import { DuplicateError } from './lib/ops';
 import { demoData } from './lib/demo';
 import { notifyOn, setNotifyOn, showReminders, takeNewlyDue } from './lib/notify';
 import type { Period } from './lib/selectors';
@@ -49,6 +51,8 @@ export default function App() {
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState('');
   const [toastMsg, setToastMsg] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const clearSaveError = useCallback(() => setSaveError(''), []);
   const [theme, setThemeState] = useState<ThemePref>(getTheme);
   const [route, setRoute] = useState(readRoute);
   const [q, setQ] = useState('');
@@ -138,26 +142,34 @@ export default function App() {
     };
   }, [signedIn, reload, notify]);
 
+  const toast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 2500);
+  }, []);
+
   const mutate = useCallback(
     async (fn: (db: DB) => void) => {
       setPending((n) => n + 1);
+      setSaveError('');
       try {
         setDb(await store.mutate(fn));
         setError('');
       } catch (e) {
-        handleError(e, 'Could not save');
+        // Nothing was written: the popup that saved asks what to do, or a message says why.
+        if (e instanceof SaveStopped) {
+          reload();
+          if (!(e instanceof ConflictError || e instanceof DuplicateError)) toast(e.message);
+        } else {
+          handleError(e, 'Could not save');
+          if (!(e instanceof SheetsError && e.status === 401)) setSaveError((e as Error).message ?? String(e));
+        }
         throw e;
       } finally {
         setPending((n) => n - 1);
       }
     },
-    [store, handleError],
+    [store, handleError, reload, toast],
   );
-
-  const toast = useCallback((msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 2500);
-  }, []);
 
   // Browser notification for every reminder that became due.
   useEffect(() => {
@@ -200,6 +212,8 @@ export default function App() {
     mutate,
     saving: pending > 0,
     toast,
+    saveError,
+    clearSaveError,
     signOut: () => (notesDirty.current ? setLeave(() => doSignOut) : doSignOut()),
     q,
     setQ,

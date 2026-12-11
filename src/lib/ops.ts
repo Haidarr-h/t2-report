@@ -1,16 +1,23 @@
 // Pure mutations on a DB snapshot. Each is applied inside mutateDB (re-read → apply → write).
 
+import { ConflictError, mergeFields, SaveStopped } from './merge';
 import { needsAck } from './selectors';
 import { newId } from './storage';
-import { fmtDate, fmtShortDate, shiftAt, todayWib, wibIso } from './shift';
-import { EXTRA_ID, type DB, type Deploy, type Item, type Note, type NoteKind } from './types';
+import { fmtDate, fmtShortDate, fmtWib, shiftAt, todayWib, wibIso } from './shift';
+import { EXTRA_ID, type DB, type Deploy, type DeployOutcome, type Item, type Note, type NoteKind } from './types';
 
 export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
-export function addNote(db: DB, itemId: string, n: { author: string; body: string; kind?: NoteKind }): void {
+/** Pass `id` so a retry after a lost connection doesn't add the entry twice. */
+export function addNote(db: DB, itemId: string, n: { id?: string; author: string; body: string; kind?: NoteKind }): void {
   const now = wibIso();
+  const saved = n.id ? db.notes.find((x) => x.id === n.id) : undefined;
+  if (saved) {
+    saved.body = n.body.trim(); // it did get saved the first time
+    return;
+  }
   db.notes.push({
-    id: newId(),
+    id: n.id ?? newId(),
     item_id: itemId,
     created_at: now,
     date_precision: 'exact',
@@ -39,9 +46,15 @@ function lastWritten(db: DB, item: Item): string {
     .at(-1)!;
 }
 
-export function createItem(db: DB, input: { subject: string; ticket_id: string; raised_by: string }): string {
+/** Pass `id` so a retry after a lost connection doesn't add the issue twice. */
+export function createItem(db: DB, input: { id?: string; subject: string; ticket_id: string; raised_by: string }): string {
   const now = wibIso();
-  const id = newId();
+  const id = input.id ?? newId();
+  const saved = db.items.find((i) => i.id === id);
+  if (saved) {
+    Object.assign(saved, { subject: input.subject.trim(), ticket_id: input.ticket_id.trim(), raised_by: input.raised_by.trim() });
+    return id;
+  }
   db.items.push({
     id,
     subject: input.subject.trim(),
@@ -64,19 +77,35 @@ export function createItem(db: DB, input: { subject: string; ticket_id: string; 
   return id;
 }
 
-/** Fix the subject, ticket number or "raised by". Logged on the timeline. */
-export function editItem(db: DB, id: string, patch: Pick<Item, 'subject' | 'ticket_id' | 'raised_by'>, author: string): void {
+export type ItemDetails = Pick<Item, 'subject' | 'ticket_id' | 'raised_by'>;
+export const detailsOf = ({ subject, ticket_id, raised_by }: ItemDetails): ItemDetails => ({ subject, ticket_id, raised_by });
+
+/** Fix the subject, ticket number or "raised by". Logged on the timeline. `base` = the values when the form was opened. */
+export function editItem(db: DB, id: string, patch: ItemDetails, author: string, base?: ItemDetails): void {
   const item = db.items.find((i) => i.id === id);
   if (!item) return;
+  const mine = { subject: patch.subject.trim(), ticket_id: patch.ticket_id.trim(), raised_by: patch.raised_by.trim() };
+  const next = base ? mergeFields(base, mine, detailsOf(item), { subject: 'Email subject', ticket_id: 'Ticket no.', raised_by: 'Raised by' }) : mine;
   const changes: string[] = [];
-  if (patch.subject.trim() !== item.subject) changes.push(`Subject: ${item.subject} → ${patch.subject.trim()}`);
-  if (patch.ticket_id.trim() !== item.ticket_id) changes.push(`Ticket: ${item.ticket_id || '—'} → ${patch.ticket_id.trim() || '—'}`);
-  if (patch.raised_by.trim() !== item.raised_by) changes.push(`Raised by: ${item.raised_by || '—'} → ${patch.raised_by.trim() || '—'}`);
+  if (next.subject !== item.subject) changes.push(`Subject: ${item.subject} → ${next.subject}`);
+  if (next.ticket_id !== item.ticket_id) changes.push(`Ticket: ${item.ticket_id || '—'} → ${next.ticket_id || '—'}`);
+  if (next.raised_by !== item.raised_by) changes.push(`Raised by: ${item.raised_by || '—'} → ${next.raised_by || '—'}`);
   if (!changes.length) return;
-  item.subject = patch.subject.trim();
-  item.ticket_id = patch.ticket_id.trim();
-  item.raised_by = patch.raised_by.trim();
+  Object.assign(item, next);
   addNote(db, id, { author, kind: 'system', body: changes.join('; ') });
+}
+
+export interface PendingInput {
+  reason: string;
+  remind_at: string;
+  remind_time?: string;
+  quiet?: boolean;
+}
+export const pendingOf = (i: Item): PendingInput => ({ reason: i.pending_reason, remind_at: i.remind_at, remind_time: i.remind_time, quiet: i.follow_up === 'none' });
+/** "2026-12-14 09:00" → its date and time */
+export function splitRemind(s: string): { remind_at: string; remind_time: string } {
+  const [remind_at = '', remind_time = ''] = s.split(' ');
+  return { remind_at, remind_time };
 }
 
 /**
@@ -84,9 +113,16 @@ export function editItem(db: DB, id: string, patch: Pick<Item, 'subject' | 'tick
  * Also used to change the reason or remind date of an issue that is already pending.
  * `remind_at` (YYYY-MM-DD, optional) is the day it needs a follow-up again, `remind_time` (HH:mm, optional) the time.
  * `quiet` = never flag it after 48h without an update (takedown); a remind date still flags it.
+ * `base` = the values when the form was opened.
  */
-export function setPending(db: DB, id: string, p: { reason: string; remind_at: string; remind_time?: string; quiet?: boolean }, author: string): void {
+export function setPending(db: DB, id: string, p: PendingInput, author: string, base?: PendingInput): void {
   const item = db.items.find((i) => i.id === id);
+  if (base && item) {
+    if (item.status === 'closed') throw new SaveStopped(`${item.closed_by || 'Someone'} closed this issue in the meantime.`);
+    const flat = (x: PendingInput) => ({ reason: x.reason.trim(), remind: `${x.remind_at} ${x.remind_time ?? ''}`.trim(), quiet: x.quiet ? 'On' : 'Off' });
+    const m = mergeFields(flat(base), flat(p), flat(pendingOf(item)), { reason: 'Reason', remind: 'Remind me at', quiet: 'No follow-up' });
+    p = { reason: m.reason, ...splitRemind(m.remind), quiet: m.quiet === 'On' };
+  }
   const reason = p.reason.trim();
   if (!item || item.status === 'closed' || !reason) return;
   const remind = p.remind_at.trim();
@@ -147,11 +183,12 @@ export function reopenItem(db: DB, id: string, author: string): void {
  * Correct the text of a timeline entry. Keeps the original time and author and records who edited it.
  * Does not count as a follow-up, so the 48h clock is not reset. Automatic (system) entries can't be edited.
  */
-export function editNote(db: DB, noteId: string, patch: { body: string; author?: string }, editor: string): void {
+export function editNote(db: DB, noteId: string, patch: { body: string; author?: string }, editor: string, base?: { body: string; author: string }): void {
   const note = db.notes.find((n) => n.id === noteId);
+  if (!note && base) throw new SaveStopped('Someone deleted this entry in the meantime.');
   if (!note || note.kind === 'system' || !patch.body.trim()) return;
-  const body = patch.body.trim();
-  const author = patch.author === undefined ? note.author : patch.author.trim();
+  const mine = { body: patch.body.trim(), author: patch.author === undefined ? note.author : patch.author.trim() };
+  const { body, author } = base ? mergeFields(base, mine, { body: note.body, author: note.author }, { body: 'Entry', author: 'Written by' }) : mine;
   if (body === note.body && author === note.author) return;
   note.body = body;
   note.author = author;
@@ -161,14 +198,17 @@ export function editNote(db: DB, noteId: string, patch: { body: string; author?:
 
 /**
  * Remove a timeline entry (not automatic ones). The issue's follow-up clock is recalculated from what's left,
- * so deleting a mistaken "sudah FU" doesn't keep the issue looking followed up.
+ * so deleting a mistaken "sudah FU" doesn't keep the issue looking followed up. The timeline records who deleted it,
+ * but not the text, so something pasted by mistake is really gone.
  */
-export function deleteNote(db: DB, noteId: string): void {
+export function deleteNote(db: DB, noteId: string, editor: string): void {
   const idx = db.notes.findIndex((n) => n.id === noteId);
   if (idx < 0 || db.notes[idx].kind === 'system') return;
   const [note] = db.notes.splice(idx, 1);
   const item = db.items.find((i) => i.id === note.item_id);
   if (!item) return;
+  const who = note.kind === 'import' ? 'Imported entry' : `Entry by ${note.author || 'unknown'}`;
+  addNote(db, item.id, { author: editor, kind: 'system', body: `${who}, ${fmtWib(note.created_at, note.date_precision)}, deleted` });
   const dates = [lastWritten(db, item)];
   if (item.status === 'closed') dates.push(item.closed_at);
   if (item.status === 'pending' && !item.remind_at)
@@ -177,6 +217,13 @@ export function deleteNote(db: DB, noteId: string): void {
     );
   item.last_activity_at = dates.sort().at(-1)!;
   item.updated_at = wibIso();
+}
+
+/** Someone already added this ticket. */
+export class DuplicateError extends SaveStopped {
+  constructor(public item: Item) {
+    super('This ticket is already on an open issue.');
+  }
 }
 
 /** An open or pending issue with the same ticket number, to warn before creating a duplicate. */
@@ -218,10 +265,13 @@ export function ackAll(db: DB, author: string): number {
   return n;
 }
 
-/** Save the shared free-text "Notes" page (appended to the HO text). */
-export function setExtra(db: DB, body: string, author: string): void {
+/** Save the shared free-text "Notes" page (appended to the HO text). `base` = the text the person started from. */
+export function setExtra(db: DB, body: string, author: string, base?: string): void {
   const text = body.replace(/\s+$/, '');
   let row = db.extras.find((e) => e.id === EXTRA_ID);
+  const latest = row?.body ?? '';
+  if (base !== undefined && latest !== base && latest !== text)
+    throw new ConflictError([{ field: 'body', label: row?.updated_by ? `Notes (last saved by ${row.updated_by})` : 'Notes', mine: text, theirs: latest }]);
   if (!row) db.extras.push((row = { id: EXTRA_ID, body: '', updated_at: '', updated_by: '' }));
   if (row.body === text) return;
   row.body = text;
@@ -238,25 +288,42 @@ export interface DeployInput {
   exec_date: string; // YYYY-MM-DD
 }
 
-/** Create a deployment (id = null) or update its details. Returns the id. */
-export function saveDeploy(db: DB, id: string | null, input: DeployInput, author: string): string {
+export const deployFields = ({ ref, email, notes, exec_date }: DeployInput): DeployInput => ({ ref, email, notes, exec_date });
+
+/**
+ * Update a deployment, or create it when there is none with this id (null = pick one). Returns the id.
+ * `base` = the values when the form was opened, for a deployment that already exists. `seenAt` = its outcome_at then.
+ */
+export function saveDeploy(db: DB, id: string | null, input: DeployInput, author: string, base?: DeployInput, seenAt?: string): string {
   const now = wibIso();
-  const fields = { ref: input.ref.trim(), email: input.email.trim(), notes: input.notes.replace(/\s+$/, ''), exec_date: input.exec_date };
+  let fields = { ref: input.ref.trim(), email: input.email.trim(), notes: input.notes.replace(/\s+$/, ''), exec_date: input.exec_date };
   const row = id ? db.deploys.find((d) => d.id === id) : undefined;
+  if (base && (!row || (row.outcome === 'deleted' && seenAt !== undefined && row.outcome_at !== seenAt)))
+    throw new SaveStopped('Someone deleted this deployment in the meantime.');
+  if (base && row)
+    fields = mergeFields(base, fields, deployFields(row), { ref: 'CRQ / SR number', email: 'Related email', exec_date: 'Execution date', notes: 'Additional notes' });
   if (row) {
     if (Object.entries(fields).every(([k, v]) => row[k as keyof typeof fields] === v)) return row.id;
     Object.assign(row, fields, { updated_at: now });
     return row.id;
   }
-  const d: Deploy = { id: newId(), ...fields, outcome: '', outcome_note: '', outcome_at: '', outcome_by: '', created_at: now, created_by: author, updated_at: now };
+  const d: Deploy = { id: id ?? newId(), ...fields, outcome: '', outcome_note: '', outcome_at: '', outcome_by: '', created_at: now, created_by: author, updated_at: now };
   db.deploys.push(d);
   return d.id;
 }
 
-/** Record how the deployment went. Overwrites an earlier result. */
-export function setDeployOutcome(db: DB, id: string, outcome: 'success' | 'success_note' | 'canceled', note: string, author: string): void {
+export const OUTCOME_LABEL: Record<string, string> = { success: 'Success', success_note: 'Success with note', failed: 'Failed', canceled: 'Canceled', deleted: 'Deleted' };
+/** Color of the result label. */
+export const outcomeClass = (outcome: string) => (outcome === 'failed' ? 's-failed' : outcome === 'canceled' || outcome === 'deleted' ? 's-closed' : 's-ok');
+const outcomeText = (outcome: string, note: string) => [OUTCOME_LABEL[outcome] ?? outcome, note].filter(Boolean).join(': ');
+
+/** Record how the deployment went. Overwrites an earlier result, but asks first if it's newer than the one seen (`seenAt` = its outcome_at). */
+export function setDeployOutcome(db: DB, id: string, outcome: Exclude<DeployOutcome, '' | 'deleted'>, note: string, author: string, seenAt?: string): void {
   const d = db.deploys.find((x) => x.id === id);
   if (!d) return;
+  const mine = outcomeText(outcome, note.trim());
+  const theirs = outcomeText(d.outcome, d.outcome_note);
+  if (seenAt !== undefined && d.outcome_at !== seenAt && mine !== theirs) throw new ConflictError([{ field: 'outcome', label: 'Result', mine, theirs }]);
   const now = wibIso();
   Object.assign(d, { outcome, outcome_note: note.trim(), outcome_at: now, outcome_by: author, updated_at: now });
 }
@@ -270,6 +337,17 @@ export function rescheduleDeploy(db: DB, id: string, newDate: string, note: stri
   Object.assign(d, { exec_date: newDate, outcome: '', outcome_note: '', outcome_at: '', outcome_by: '', updated_at: wibIso() });
 }
 
-export function deleteDeploy(db: DB, id: string): void {
-  db.deploys = db.deploys.filter((d) => d.id !== id);
+/** Off the open list and out of the HO text. It stays in the Closed tab with who deleted it and when. */
+export function deleteDeploy(db: DB, id: string, author: string): void {
+  const d = db.deploys.find((x) => x.id === id);
+  if (!d || d.outcome === 'deleted') return;
+  const now = wibIso();
+  const before = outcomeText(d.outcome, d.outcome_note);
+  Object.assign(d, { outcome: 'deleted', outcome_note: before && `Result before: ${before}`, outcome_at: now, outcome_by: author, updated_at: now });
+}
+
+/** Undo a delete: open again, without a result. */
+export function restoreDeploy(db: DB, id: string): void {
+  const d = db.deploys.find((x) => x.id === id);
+  if (d?.outcome === 'deleted') Object.assign(d, { outcome: '', outcome_note: '', outcome_at: '', outcome_by: '', updated_at: wibIso() });
 }

@@ -49,6 +49,9 @@ function write(s: Saved | null) {
   }
 }
 
+/** Signed in again with a different account than the one that was working. */
+export class WrongAccount extends Error {}
+
 /** A valid access token, or null when signed out / expired (with a 1-minute safety margin). */
 export function accessToken(): string | null {
   return saved && saved.expiresAt - 60_000 > Date.now() ? saved.accessToken : null;
@@ -76,8 +79,11 @@ function loadGis(): Promise<void> {
   return gisLoading;
 }
 
-/** Opens Google's sign-in popup. Must be called from a click (browsers block popups otherwise). */
-export async function signIn(): Promise<GoogleUser> {
+/**
+ * Opens Google's sign-in popup. Must be called from a click (browsers block popups otherwise).
+ * `sameAs` = only accept this account; another one is refused without changing anything.
+ */
+export async function signIn(sameAs?: string, pickAccount = false): Promise<GoogleUser> {
   await loadGis();
   const hint = saved?.user.email;
   const resp: any = await new Promise((resolve, reject) => {
@@ -86,7 +92,7 @@ export async function signIn(): Promise<GoogleUser> {
       scope: SCOPES,
       hint,
       // Returning users who already consented get a quick popup that closes by itself.
-      prompt: hint ? '' : undefined,
+      prompt: pickAccount ? 'select_account' : hint ? '' : undefined,
       callback: (r: any) => (r.error ? reject(new Error(r.error_description || r.error)) : resolve(r)),
       error_callback: (e: any) =>
         reject(new Error(e?.type === 'popup_closed' ? 'Sign-in was cancelled.' : e?.message || 'Sign-in failed.')),
@@ -97,6 +103,8 @@ export async function signIn(): Promise<GoogleUser> {
   const info = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
     headers: { Authorization: `Bearer ${resp.access_token}` },
   }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('Could not read your Google profile.'))));
+
+  if (sameAs && String(info.email).toLowerCase() !== sameAs.toLowerCase()) throw new WrongAccount(`That was ${info.email}. Please sign in as ${sameAs}.`);
 
   const user: GoogleUser = { name: info.name || info.email, email: info.email, picture: info.picture ?? '' };
   write({ accessToken: resp.access_token, expiresAt: Date.now() + Number(resp.expires_in ?? 3600) * 1000, user });

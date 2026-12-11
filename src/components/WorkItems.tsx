@@ -40,6 +40,17 @@ export default function WorkItems({ view, period, focusSearch, onSearchFocused }
     onSearchFocused();
   }, [focusSearch, onSearchFocused]);
 
+  // On a narrow screen the tabs scroll sideways: bring the selected one into view.
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = tabs.current;
+    const on = row?.querySelector('.on');
+    if (!row || !on) return;
+    const r = row.getBoundingClientRect();
+    const t = on.getBoundingClientRect();
+    if (t.left < r.left || t.right > r.right) row.scrollLeft += t.left - r.left - 40;
+  }, [view]);
+
   const match: Record<View, (i: Item) => boolean> = {
     open: (i) => i.status === 'open',
     pending: (i) => i.status === 'pending',
@@ -67,7 +78,7 @@ export default function WorkItems({ view, period, focusSearch, onSearchFocused }
       <p className="lede">Every T2 issue raised from email. Open one to add an update, set it pending, or close it.</p>
 
       <div className="table-card">
-        <div className="tabs-row">
+        <div className="tabs-row" ref={tabs}>
           {VIEWS.map((v) => (
             <a key={v.id} href={`#work-items/${v.id}`} className={`tab ${view === v.id ? 'on' : ''}`}>
               {v.label}

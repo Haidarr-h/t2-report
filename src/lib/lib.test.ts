@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, restoreDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
 import { closedIn, followUp, isDeployClosed, isStale, lastUpdate, needsAck, needsResult, notesOf } from './selectors';
 import { ackWindowStart, shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
+import { ConflictError, SaveStopped } from './merge';
 import { TABLES, type DB } from './types';
 
 const WIB_8_DEC_10AM = Date.parse('2026-12-08T10:00:00+07:00');
@@ -116,13 +117,14 @@ describe('issue flow', () => {
     addNote(db, id, { author: 'A', body: 'oops, wrong issue' });
     expect(isStale(db.items[0])).toBe(false);
 
-    deleteNote(db, db.notes.at(-1)!.id);
-    expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'real FU']);
+    deleteNote(db, db.notes.at(-1)!.id, 'B');
+    expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'real FU', expect.stringMatching(/^Entry by \w+, \d\d\/\d\d \d\d:\d\d, deleted$/)]);
+    expect(db.notes.at(-1)).toMatchObject({ kind: 'system', author: 'B' });
     expect(db.items[0].last_activity_at).toBe('2026-12-09T10:00:00+07:00');
     expect(isStale(db.items[0])).toBe(true);
 
-    deleteNote(db, db.notes[0].id); // automatic entry: refused
-    expect(db.notes).toHaveLength(2);
+    deleteNote(db, db.notes[0].id, 'B'); // automatic entry: refused
+    expect(db.notes).toHaveLength(3);
   });
 
   it('flags open issues with no update for more than 48h', () => {
@@ -181,7 +183,7 @@ describe('48h clock', () => {
     setPending(db, id, { reason: 'Wait', remind_at: '' }, 'A');
     vi.setSystemTime(Date.parse('2026-12-12T09:00:00+07:00'));
     addNote(db, id, { author: 'A', body: 'oops' });
-    deleteNote(db, db.notes.at(-1)!.id);
+    deleteNote(db, db.notes.at(-1)!.id, 'A');
     expect(item.last_activity_at).toBe('2026-12-11T09:00:00+07:00');
   });
 });
@@ -257,42 +259,103 @@ describe('sheet sync', () => {
     });
   });
 
-  it('a teammate deleting a row during our save does not make us overwrite another row', async () => {
+  /** A stand-in for the Google Sheet. `hooks.beforeWrite` runs once, just before the next save is written. */
+  function fakeSheet() {
     const tabs: Record<string, string[][]> = Object.fromEntries(Object.values(TABLES).map((t) => [t.tab, [[...t.cols]]]));
-    let beforeWrite: (() => Promise<unknown>) | null = null;
+    const names = Object.keys(tabs);
+    const hooks: { beforeWrite: (() => Promise<unknown>) | null; failAfterWrite: boolean } = { beforeWrite: null, failAfterWrite: false };
+    const texts = (row: { values: { userEnteredValue?: { stringValue: string } }[] }) => row.values.map((v) => v.userEnteredValue?.stringValue ?? '');
     vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
       const path = decodeURIComponent(url.split('/spreadsheets/SHEET')[1]);
       const body = init?.body ? JSON.parse(init.body) : null;
       const reply = (x: unknown) => ({ ok: true, json: async () => structuredClone(x) });
-      if (path.startsWith('?fields')) return reply({ sheets: Object.keys(tabs).map((title) => ({ properties: { title } })) });
+      if (path.startsWith('?fields')) return reply({ sheets: names.map((title, i) => ({ properties: { title, sheetId: i + 10 } })) });
       if (path.startsWith('/values:batchGet')) return reply({ valueRanges: Object.values(TABLES).map((t) => ({ values: tabs[t.tab] })) });
-      const append = path.match(/^\/values\/(\w+)!A1:append/);
-      if (append) return reply(tabs[append[1]].push(...body.values));
-      if (path === '/values:batchUpdate') {
-        const hook = beforeWrite;
-        beforeWrite = null;
+      if (path === ':batchUpdate') {
+        const hook = hooks.beforeWrite;
+        hooks.beforeWrite = null;
         await hook?.();
-        for (const { range, values } of body.data) {
-          const [tab, cell] = range.split('!A');
-          tabs[tab][Number(cell) - 1] = values[0];
+        for (const { updateCells: u, appendCells: a } of body.requests) {
+          if (a) tabs[names[a.sheetId - 10]].push(...a.rows.map(texts));
+          else {
+            const row = (tabs[names[u.range.sheetId - 10]][u.range.startRowIndex] ??= []);
+            texts(u.rows[0]).forEach((v, i) => (row[u.range.startColumnIndex + i] = v));
+          }
+        }
+        if (hooks.failAfterWrite) {
+          hooks.failAfterWrite = false;
+          throw new TypeError('Failed to fetch');
         }
         return reply({});
       }
       throw new Error('unexpected call ' + path);
     });
+    const me = sheetsStore('SHEET', () => 'token');
+    const teammate = sheetsStore('SHEET', () => 'token');
+    return { tabs, hooks, me, teammate };
+  }
+
+  it('two people changing the same issue in the same second: closing it is not undone by an update', async () => {
+    const { hooks, me, teammate } = fakeSheet();
     try {
-      const me = sheetsStore('SHEET', () => 'token');
-      const teammate = sheetsStore('SHEET', () => 'token');
+      let id = '';
+      await me.mutate((db) => void (id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' })));
+      hooks.beforeWrite = () => teammate.mutate((db) => closeItem(db, id, 'B'));
+      await me.mutate((db) => addNote(db, id, { author: 'A', body: 'still checking' }));
+      const db = await me.load();
+      expect(db.items[0]).toMatchObject({ status: 'closed', closed_by: 'B' });
+      expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'Issue closed', 'still checking']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('editing an entry while a teammate deletes it does not bring it back', async () => {
+    const { hooks, me, teammate } = fakeSheet();
+    try {
+      let id = '';
+      await me.mutate((db) => {
+        id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+        addNote(db, id, { id: 'n1', author: 'A', body: 'old' });
+      });
+      hooks.beforeWrite = () => teammate.mutate((db) => deleteNote(db, 'n1', 'B'));
+      await me.mutate((db) => editNote(db, 'n1', { body: 'new' }, 'A'));
+      expect((await me.load()).notes.map((n) => n.body)).toEqual(['Issue created', 'Entry by A, 08/12 10:00, deleted']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('connection lost after Google saved it: saving again does not add it twice', async () => {
+    const { hooks, me } = fakeSheet();
+    const twice = async (fn: (db: DB) => void) => {
+      hooks.failAfterWrite = true;
+      await expect(me.mutate(fn)).rejects.toThrow('Failed to fetch');
+      return me.mutate(fn);
+    };
+    try {
+      await twice((db) => void createItem(db, { id: 'i1', subject: 'x', ticket_id: 'INCM-1', raised_by: 'A' }));
+      await twice((db) => addNote(db, 'i1', { id: 'n1', author: 'A', body: 'update' }));
+      const db = await twice((d) => void saveDeploy(d, 'd1', { ref: 'CRQ1', email: '', notes: '', exec_date: '2026-12-10' }, 'A'));
+      expect([db.items.length, db.notes.length, db.deploys.length]).toEqual([1, 2, 1]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a teammate deleting a row during our save does not make us overwrite another row', async () => {
+    const { hooks, me, teammate } = fakeSheet();
+    try {
       await me.mutate((db) => {
         const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
         for (const body of ['first', 'second', 'third']) addNote(db, id, { author: 'A', body });
       });
       const noteId = (db: DB, body: string) => db.notes.find((n) => n.body === body)!.id;
-      beforeWrite = () => teammate.mutate((db) => deleteNote(db, noteId(db, 'first')));
+      hooks.beforeWrite = () => teammate.mutate((db) => deleteNote(db, noteId(db, 'first'), 'B'));
       await me.mutate((db) => editNote(db, noteId(db, 'second'), { body: 'second, edited' }, 'A'));
       await teammate.mutate((db) => addNote(db, db.items[0].id, { author: 'B', body: 'fourth' }));
       const db = await me.load();
-      expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'second, edited', 'third', 'fourth']);
+      expect(db.notes.map((n) => n.body)).toEqual(['Issue created', 'second, edited', 'third', 'Entry by A, 08/12 10:00, deleted', 'fourth']);
       expect(db.items).toHaveLength(1);
     } finally {
       vi.unstubAllGlobals();
@@ -311,6 +374,70 @@ describe('sheet sync', () => {
 });
 
 const at = (iso: string) => vi.setSystemTime(Date.parse(iso));
+
+describe('two people editing the same thing', () => {
+  const clashOf = (fn: () => void) => {
+    try {
+      fn();
+    } catch (e) {
+      if (e instanceof ConflictError) return e.theirs;
+      throw e;
+    }
+    return null;
+  };
+
+  it('notes: asks when someone saved since you started, not otherwise', () => {
+    const db = emptyDB();
+    setExtra(db, 'first', 'A', '');
+    expect(clashOf(() => setExtra(db, 'mine', 'B', ''))).toEqual({ body: 'first' });
+    expect(db.extras[0].body).toBe('first');
+    expect(clashOf(() => setExtra(db, 'first', 'B', ''))).toBeNull(); // the same text
+    setExtra(db, 'mine', 'B', 'first');
+    expect(db.extras[0].body).toBe('mine');
+  });
+
+  it('deployment: different fields are both kept, the same field asks, a deleted one does not come back', () => {
+    const db = emptyDB();
+    const base = { ref: 'CRQ1', email: 'Mail', notes: '', exec_date: '2026-12-10' };
+    const id = saveDeploy(db, null, base, 'A');
+    saveDeploy(db, id, { ...base, notes: 'theirs' }, 'B', base);
+    saveDeploy(db, id, { ...base, exec_date: '2026-12-12' }, 'A', base);
+    expect(db.deploys[0]).toMatchObject({ notes: 'theirs', exec_date: '2026-12-12' });
+    expect(clashOf(() => saveDeploy(db, id, { ...base, notes: 'mine' }, 'A', base))).toEqual({ notes: 'theirs' });
+    setDeployOutcome(db, id, 'success', '', 'B', '');
+    expect(clashOf(() => setDeployOutcome(db, id, 'canceled', 'not ready', 'A', ''))).toEqual({ outcome: 'Success' });
+    expect(clashOf(() => setDeployOutcome(db, id, 'success', '', 'A', ''))).toBeNull();
+    const seen = db.deploys[0].outcome_at;
+    at('2026-12-08T11:00:00+07:00');
+    deleteDeploy(db, id, 'B');
+    expect(() => saveDeploy(db, id, base, 'A', base, seen)).toThrow(SaveStopped);
+    expect(db.deploys[0].outcome).toBe('deleted');
+  });
+
+  it('issue: details, pending and timeline entries', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+    const base = { subject: 'x', ticket_id: '', raised_by: 'A' };
+    editItem(db, id, { ...base, ticket_id: 'INCM-1' }, 'B', base);
+    editItem(db, id, { ...base, subject: 'y' }, 'A', base);
+    expect(db.items[0]).toMatchObject({ subject: 'y', ticket_id: 'INCM-1' });
+    expect(clashOf(() => editItem(db, id, { ...base, subject: 'z' }, 'B', base))).toEqual({ subject: 'y' });
+
+    const none = { reason: '', remind_at: '', remind_time: '', quiet: false };
+    setPending(db, id, { ...none, reason: 'Vendor' }, 'A', none);
+    expect(clashOf(() => setPending(db, id, { ...none, reason: 'App owner' }, 'B', none))).toEqual({ reason: 'Vendor' });
+    const seen = { ...none, reason: 'Vendor' };
+    setPending(db, id, { ...seen, remind_at: '2026-12-14', remind_time: '09:00' }, 'B', seen);
+    setPending(db, id, { ...seen, quiet: true }, 'A', seen);
+    expect(db.items[0]).toMatchObject({ pending_reason: 'Vendor', remind_at: '2026-12-14', remind_time: '09:00', follow_up: 'none' });
+    closeItem(db, id, 'B');
+    expect(() => setPending(db, id, { ...none, reason: 'late' }, 'A', none)).toThrow('B closed this issue');
+
+    addNote(db, id, { id: 'n1', author: 'A', body: 'old' });
+    editNote(db, 'n1', { body: 'theirs' }, 'B', { body: 'old', author: 'A' });
+    expect(clashOf(() => editNote(db, 'n1', { body: 'mine' }, 'A', { body: 'old', author: 'A' }))).toEqual({ body: 'theirs' });
+  });
+});
 
 describe('pending', () => {
   const make = () => {
@@ -534,8 +661,16 @@ describe('support deploy', () => {
     expect(db.deploys[0].notes.split('\n')).toHaveLength(2);
     saveDeploy(db, id, { ...input, ref: 'SR123' }, 'Raihan');
     expect(db.deploys[0].ref).toBe('SR123');
-    deleteDeploy(db, id);
-    expect(db.deploys).toHaveLength(0);
+    expect(hoText(db)).toContain('SR123');
+    setDeployOutcome(db, id, 'failed', 'Rolled back', 'Naufal');
+    expect(isDeployClosed(db.deploys[0])).toBe(true);
+    deleteDeploy(db, id, 'Raihan');
+    deleteDeploy(db, id, 'Someone else'); // already deleted
+    expect(db.deploys[0]).toMatchObject({ outcome: 'deleted', outcome_by: 'Raihan', outcome_note: 'Result before: Failed: Rolled back' });
+    expect(hoText(db)).not.toContain('SR123');
+    restoreDeploy(db, id);
+    expect(db.deploys[0]).toMatchObject({ outcome: '', outcome_note: '' });
+    expect(isDeployClosed(db.deploys[0])).toBe(false);
   });
 
   it('HO text lists deployments without a result, oldest date first', () => {

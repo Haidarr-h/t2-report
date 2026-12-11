@@ -8,10 +8,10 @@ import { IconDashboard, IconDeploy, IconList, IconLogOut, IconMonitor, IconMoon,
 
 export type Page = 'dashboard' | 'work-items' | 'deploys' | 'notes';
 
-export const PAGES: { id: Page; label: string; icon: ReactNode }[] = [
+export const PAGES: { id: Page; label: string; short?: string; icon: ReactNode }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <IconDashboard /> },
   { id: 'work-items', label: 'Work items', icon: <IconList /> },
-  { id: 'deploys', label: 'Support deploy', icon: <IconDeploy /> },
+  { id: 'deploys', label: 'Support deploy', short: 'Deploy', icon: <IconDeploy /> },
   { id: 'notes', label: 'Notes', icon: <IconNote /> },
 ];
 
@@ -42,7 +42,8 @@ export default function Sidebar({ page, theme, onTheme, notify, onNotify }: Prop
         {PAGES.map((p) => (
           <a key={p.id} href={`#${p.id}`} className={`sb-link ${page === p.id ? 'on' : ''}`}>
             {p.icon}
-            <span>{p.label}</span>
+            <span className="sb-long">{p.label}</span>
+            <span className="sb-short">{p.short ?? p.label}</span>
             {p.id === 'work-items' && open > 0 && <span className="sb-count">{open}</span>}
             {p.id === 'deploys' && deploys > 0 && <span className="sb-count">{deploys}</span>}
           </a>
