@@ -444,6 +444,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
               onSave={(patch, base) => run((d) => editNote(d, n.id, patch, by.trim(), base), 'Entry updated')}
               onDelete={() => go((d) => deleteNote(d, n.id, by.trim()), 'Entry deleted')}
               onEditing={onEntryEditing}
+              locked={closed}
               gone={deletedNotes.includes(n)}
               onPost={closed ? undefined : (text, newNoteId) => run((d) => addNote(d, id, { id: newNoteId, author: by.trim(), body: text }), 'Update saved')}
             />
@@ -475,11 +476,13 @@ interface EntryProps {
   onEditing: (note: Note, on: boolean) => void;
   /** A teammate deleted it while it was being edited. */
   gone: boolean;
+  /** The issue is closed: its timeline can't be changed. */
+  locked: boolean;
   /** Add the text as a new update instead (not on a closed issue). */
   onPost?: (body: string, id: string) => Promise<void>;
 }
 
-function TimelineEntry({ note: n, editor, saving, onDirty, onSave, onDelete, onEditing, gone, onPost }: EntryProps) {
+function TimelineEntry({ note: n, editor, saving, onDirty, onSave, onDelete, onEditing, gone, locked, onPost }: EntryProps) {
   const [newNoteId] = useState(newId);
   const [confirming, setConfirming] = useState(false);
   const post = () =>
@@ -552,7 +555,7 @@ function TimelineEntry({ note: n, editor, saving, onDirty, onSave, onDelete, onE
             edited by {n.edited_by}, {fmtWib(n.edited_at)}
           </span>
         )}
-        {editable && !editing && (
+        {editable && !editing && !locked && (
           <span className="tl-actions">
             <button
               className="tl-edit"
@@ -585,6 +588,11 @@ function TimelineEntry({ note: n, editor, saving, onDirty, onSave, onDelete, onE
               Someone deleted this entry. Your text is still here: {onPost ? 'post it as a new update, or copy it before closing.' : 'copy it before closing.'}
             </p>
           )}
+          {locked && !gone && (
+            <p className="banner warn" role="alert">
+              This issue was closed. Your text is still here: reopen the issue to save it, or copy it before closing.
+            </p>
+          )}
           {!gone && (
           <label className="inline tl-author">
             Written by
@@ -597,7 +605,7 @@ function TimelineEntry({ note: n, editor, saving, onDirty, onSave, onDelete, onE
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && editor && draft.trim()) (gone ? post : save)();
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && editor && draft.trim() && !locked) (gone ? post : save)();
             }}
           />
           <div className="row">
@@ -606,7 +614,7 @@ function TimelineEntry({ note: n, editor, saving, onDirty, onSave, onDelete, onE
             <button className="ghost small" onClick={() => setEditing(false)}>
               Cancel
             </button>
-            <button className="primary small" disabled={!editor || !draft.trim() || saving || (gone && !onPost)} onClick={() => (gone ? post() : save())}>
+            <button className="primary small" disabled={!editor || !draft.trim() || saving || (gone ? !onPost : locked)} onClick={() => (gone ? post() : save())}>
               {saving ? (
                 <>
                   <span className="spinner" /> Saving…
@@ -623,7 +631,7 @@ function TimelineEntry({ note: n, editor, saving, onDirty, onSave, onDelete, onE
         <NoteBody body={n.body} />
       )}
       {conflict && <ConflictDialog conflict={conflict} onClose={() => setConflict(null)} />}
-      {confirming && (
+      {confirming && !locked && (
         <ConfirmDialog
           title="Delete this entry?"
           action="Delete"

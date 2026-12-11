@@ -432,6 +432,7 @@ describe('two people editing the same thing', () => {
     expect(db.items[0]).toMatchObject({ pending_reason: 'Vendor', remind_at: '2026-12-14', remind_time: '09:00', follow_up: 'none' });
     closeItem(db, id, 'B');
     expect(() => setPending(db, id, { ...none, reason: 'late' }, 'A', none)).toThrow('B closed this issue');
+    reopenItem(db, id, 'B');
 
     addNote(db, id, { id: 'n1', author: 'A', body: 'old' });
     editNote(db, 'n1', { body: 'theirs' }, 'B', { body: 'old', author: 'A' });
@@ -559,6 +560,24 @@ describe('export', () => {
     expect(sheets.map((s) => [s.name, s.rows.length])).toEqual([['HO', 1], ['Pending', 1], ['Closed', 1], ['Timeline', 7]]);
     expect(sheets[1].rows[0]).toContain('Wait app owner');
     expect(xlsxSheets(db, '2026-12-09')[2].rows).toHaveLength(0);
+  });
+});
+
+describe('closed issue', () => {
+  it('keeps its timeline locked until reopened; the details can still be corrected', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'typo', ticket_id: '', raised_by: 'A' });
+    addNote(db, id, { id: 'n1', author: 'A', body: 'text' });
+    closeItem(db, id, 'A');
+    expect(() => editNote(db, 'n1', { body: 'other' }, 'A')).toThrow('closed');
+    expect(() => deleteNote(db, 'n1', 'A')).toThrow('closed');
+    expect(db.notes.find((n) => n.id === 'n1')?.body).toBe('text');
+    const { closed_at, closed_by } = db.items[0];
+    editItem(db, id, { subject: 'fixed', ticket_id: '', raised_by: 'A' }, 'B');
+    expect(db.items[0]).toMatchObject({ subject: 'fixed', status: 'closed', closed_at, closed_by });
+    reopenItem(db, id, 'A');
+    editNote(db, 'n1', { body: 'other' }, 'A');
+    expect(db.notes.find((n) => n.id === 'n1')?.body).toBe('other');
   });
 });
 

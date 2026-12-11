@@ -179,6 +179,11 @@ export function reopenItem(db: DB, id: string, author: string): void {
   item.last_activity_at = lastWritten(db, item);
 }
 
+/** The timeline of a closed issue is a record: reopen the issue to change it. */
+function refuseIfClosed(db: DB, itemId: string): void {
+  if (db.items.find((i) => i.id === itemId)?.status === 'closed') throw new SaveStopped('This issue is closed. Reopen it to change its timeline.');
+}
+
 /**
  * Correct the text of a timeline entry. Keeps the original time and author and records who edited it.
  * Does not count as a follow-up, so the 48h clock is not reset. Automatic (system) entries can't be edited.
@@ -187,6 +192,7 @@ export function editNote(db: DB, noteId: string, patch: { body: string; author?:
   const note = db.notes.find((n) => n.id === noteId);
   if (!note && base) throw new SaveStopped('Someone deleted this entry in the meantime.');
   if (!note || note.kind === 'system' || !patch.body.trim()) return;
+  refuseIfClosed(db, note.item_id);
   const mine = { body: patch.body.trim(), author: patch.author === undefined ? note.author : patch.author.trim() };
   const { body, author } = base ? mergeFields(base, mine, { body: note.body, author: note.author }, { body: 'Entry', author: 'Written by' }) : mine;
   if (body === note.body && author === note.author) return;
@@ -204,13 +210,13 @@ export function editNote(db: DB, noteId: string, patch: { body: string; author?:
 export function deleteNote(db: DB, noteId: string, editor: string): void {
   const idx = db.notes.findIndex((n) => n.id === noteId);
   if (idx < 0 || db.notes[idx].kind === 'system') return;
+  refuseIfClosed(db, db.notes[idx].item_id);
   const [note] = db.notes.splice(idx, 1);
   const item = db.items.find((i) => i.id === note.item_id);
   if (!item) return;
   const who = note.kind === 'import' ? 'Imported entry' : `Entry by ${note.author || 'unknown'}`;
   addNote(db, item.id, { author: editor, kind: 'system', body: `${who}, ${fmtWib(note.created_at, note.date_precision)}, deleted` });
   const dates = [lastWritten(db, item)];
-  if (item.status === 'closed') dates.push(item.closed_at);
   if (item.status === 'pending' && !item.remind_at)
     dates.push(
       ...db.notes.filter((n) => n.item_id === item.id && n.kind === 'system' && /^(Set to pending|Pending updated):/.test(n.body)).map((n) => n.created_at),

@@ -78,6 +78,12 @@ await step('close issue', async () => {
   await p.keyboard.press('Escape'); await w(); ok('close: Esc cancels', (await n(DIS)) === 0 && (await p.inputValue('.drawer > textarea')) === 'closing note');
   await p.click('.drawer >> text="Close issue"'); await p.click(DIS + ' .danger'); await w(500);
   ok('close: closed, update kept', (await p.innerText('.drawer .badges')).includes('Closed by') && (await p.innerText('.timeline')).includes('closing note'));
+  ok('closed: timeline locked, details editable', (await n('.tl-note')) === 1 && (await n('.tl-edit')) === 0 && (await n('.head-actions >> text="Edit"')) === 1);
+  await p.click('text=Reopen issue'); await w(500); ok('reopened: unlocked', (await n('.tl-edit')) === 2);
+  await p.hover('.tl-note'); await p.click('[aria-label="Edit entry"]'); await p.keyboard.press('End'); await p.keyboard.type(' changed');
+  await p.click('.drawer >> text="Close issue"'); await p.click(DIS + ' .danger'); await w(500);
+  ok('closed while editing: text kept, cannot save', (await p.innerText('.tl-editor')).includes('was closed') && (await p.inputValue('.tl-editor textarea')) === 'closing note changed' && (await p.isDisabled('.tl-editor .primary')));
+  await p.click('.tl-editor >> text="Cancel"'); await w();
   await p.keyboard.press('Escape'); await w(); ok('close: off the list', (await row.count()) === 0);
 });
 await step('ack all', async () => {
