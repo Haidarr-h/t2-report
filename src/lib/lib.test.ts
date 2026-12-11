@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { clearSchedule, removePerson, importSchedule, generateNextWeek, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { parseScheduleCsv, clearSchedule, removePerson, importSchedule, generateNextWeek, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
@@ -677,5 +677,20 @@ describe('clear schedule', () => {
     setShiftPeople(db, '2026-10-06', 'S2', ['C'], 'x');
     expect(clearSchedule(db)).toBe(3);
     expect(db.schedule).toEqual([]);
+  });
+});
+
+describe('schedule csv file', () => {
+  it('keeps the status column when reading a file, and import marks leave', () => {
+    const text = 'id,date,shift,name,status\n2026-12-07|S1|Amy,2026-12-07,S1,Amy,leave\n2026-12-07|S1|Zed,2026-12-07,S1,Zed,\n';
+    const db = emptyDB();
+    expect(importSchedule(db, parseScheduleCsv(text), 'Me')).toMatchObject({ added: 2 });
+    expect(leaveOn(db, '2026-12-07', 'S1')).toEqual(['Amy']);
+    // an older import without the mark gets it on re-import
+    const old = emptyDB();
+    importSchedule(old, parseScheduleCsv('date,shift,name\n2026-12-07,S1,Amy\n'), 'Me');
+    expect(leaveOn(old, '2026-12-07', 'S1')).toEqual([]);
+    expect(importSchedule(old, parseScheduleCsv(text), 'Me')).toMatchObject({ added: 1, updated: 1 });
+    expect(leaveOn(old, '2026-12-07', 'S1')).toEqual(['Amy']);
   });
 });

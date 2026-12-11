@@ -1,5 +1,6 @@
 // Pure mutations on a DB snapshot. Each is applied inside mutateDB (re-read → apply → write).
 
+import { parseTable } from './csv';
 import { needsAck, peopleOn, weekOf } from './selectors';
 import { newId } from './storage';
 import { fmtDate, fmtShortDate, shiftAt, todayWib, wibIso } from './shift';
@@ -310,6 +311,9 @@ export function generateNextWeek(db: DB, from: string, author: string): string |
   for (const [date, shift, names] of plan) setShiftPeople(db, date, shift, names, author);
   return tgt[0];
 }
+
+/** Read a schedule CSV file's text into rows for `importSchedule` (columns date, shift, name, optional status). */
+export const parseScheduleCsv = (text: string) => parseTable<{ date: string; shift: string; name: string; status: string }>(text, ['date', 'shift', 'name', 'status']);
 
 export interface ScheduleImport {
   added: number;
