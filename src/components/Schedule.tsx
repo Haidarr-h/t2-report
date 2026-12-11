@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../context';
 import ScheduleDialog from './ScheduleDialog';
-import { parseTable } from '../lib/csv';
-import { clearSchedule, generateNextWeek, importSchedule, removePerson } from '../lib/ops';
+import { clearSchedule, generateNextWeek, importSchedule, parseScheduleCsv, removePerson } from '../lib/ops';
 import { isOffDay, leaveOn, peopleOn, workingOn, ROTA_SHIFTS, rosterNames, weekOf } from '../lib/selectors';
 import { fmtDate, fmtShortDate, shiftAt, todayWib } from '../lib/shift';
 
@@ -75,7 +74,7 @@ export default function Schedule() {
   const importFile = async (file: File | undefined) => {
     if (!file) return;
     try {
-      const rows = parseTable<{ date: string; shift: string; name: string }>(await file.text(), ['date', 'shift', 'name']);
+      const rows = parseScheduleCsv(await file.text());
       if (!rows.length) return toast('No rows found in that file');
       let res: ReturnType<typeof importSchedule> | null = null;
       await mutate((d) => {
