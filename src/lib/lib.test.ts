@@ -4,7 +4,7 @@ import { parseScheduleCsv, clearSchedule, removePerson, importSchedule, generate
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
-import { leaveOn, workingOn, closedIn, followUp, isDeployClosed, isOffDay, isStale, lastUpdate, needsAck, needsResult, notesOf, peopleOn, sameName, weekOf } from './selectors';
+import { shortName, leaveOn, workingOn, closedIn, followUp, isDeployClosed, isOffDay, isStale, lastUpdate, needsAck, needsResult, notesOf, peopleOn, sameName, weekOf } from './selectors';
 import { ackWindowStart, shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
 import { TABLES, type DB } from './types';
@@ -692,5 +692,20 @@ describe('schedule csv file', () => {
     expect(leaveOn(old, '2026-12-07', 'S1')).toEqual([]);
     expect(importSchedule(old, parseScheduleCsv(text), 'Me')).toMatchObject({ added: 1, updated: 1 });
     expect(leaveOn(old, '2026-12-07', 'S1')).toEqual(['Amy']);
+  });
+});
+
+describe('short names', () => {
+  it('keeps short names, initials for the cut-off part of long ones', () => {
+    expect(shortName('Mohamad Fahri')).toBe('Mohamad Fahri');
+    expect(shortName('Andre Nur Setyawan')).toBe('Andre Nur Setyawan');
+    expect(shortName('Habibana Apias Risky')).toBe('Habibana Apias Risky');
+    expect(shortName('Muhammad Faishal Khalfani')).toBe('Muhammad Faishal K.');
+    expect(shortName('Nino Karlito Parsaulian Simatupang')).toBe('Nino Karlito P. S.');
+    expect(shortName('Muhammad Irsyad Rafi Saputra')).toBe('Muhammad I. R. S.');
+    expect(shortName('Naufal Husain Al- Thaariq')).toBe('Naufal Husain Al- T.');
+    expect(shortName('Muhammad Faishal Khalfani', 14)).toBe('Muhammad F. K.');
+    expect(shortName('Muhammad Faishal Khalfani', (s) => s.length <= 40)).toBe('Muhammad Faishal Khalfani'); // wide column: no cut
+    expect(shortName('Supercalifragilisticexpialidocious')).toBe('Supercalifragilisticexpialidocious');
   });
 });

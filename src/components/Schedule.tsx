@@ -1,17 +1,50 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context';
 import ScheduleDialog from './ScheduleDialog';
 import { clearSchedule, generateNextWeek, importSchedule, parseScheduleCsv, removePerson } from '../lib/ops';
-import { isOffDay, leaveOn, peopleOn, workingOn, ROTA_SHIFTS, rosterNames, weekOf } from '../lib/selectors';
+import { isOffDay, leaveOn, peopleOn, workingOn, ROTA_SHIFTS, rosterNames, shortName, weekOf } from '../lib/selectors';
 import { fmtDate, fmtShortDate, shiftAt, todayWib } from '../lib/shift';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const shiftDate = (d: string, weeks: number) => new Date(Date.parse(d + 'T00:00:00Z') + weeks * 7 * 86_400_000).toISOString().slice(0, 10);
 
+/** Returns a ref for a table cell and a `fits` test that measures real text width against that cell. Re-measures on resize. */
+function useCellFit() {
+  const cell = useRef<HTMLTableCellElement | null>(null);
+  const [room, setRoom] = useState<{ width: number; font: string } | null>(null);
+  const canvas = useRef<CanvasRenderingContext2D | null>(null);
+  useEffect(() => {
+    const el = cell.current;
+    if (!el) return;
+    const measure = () => {
+      const cs = getComputedStyle(el);
+      const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      setRoom({ width: inner - 2, font: `${cs.fontSize} ${cs.fontFamily}` });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const fits = useCallback(
+    (s: string) => {
+      if (!room) return s.length <= 20;
+      canvas.current ??= document.createElement('canvas').getContext('2d');
+      const ctx = canvas.current;
+      if (!ctx) return s.length <= 20;
+      ctx.font = room.font.replace(/^[\d.]+px/, '13px');
+      return ctx.measureText(s).width <= room.width;
+    },
+    [room],
+  );
+  return { cell, fits };
+}
+
 /** Team schedule: who works which shift, week by week. The data lives in the sheet's `schedule` tab. */
 export default function Schedule() {
   const { db, now, me, mutate, saving, toast } = useApp();
   const [edit, setEdit] = useState(false);
+  const { cell: measureCell, fits } = useCellFit();
   const [cell, setCell] = useState<{ date: string; shift: string } | null>(null);
   const today = todayWib(now);
   const [anchor, setAnchor] = useState(today);
@@ -174,14 +207,15 @@ export default function Schedule() {
                       return (
                         <td
                           key={d}
+                          ref={s.code === ROTA_SHIFTS[0].code && d === days[0] ? measureCell : undefined}
                           className={`${d === today ? 'sch-today' : ''} ${edit ? 'sch-edit' : ''}`}
                           onClick={edit ? () => setCell({ date: d, shift: s.code }) : undefined}
                           title={edit ? 'Click to change' : undefined}
                         >
                           {names.length ? (
                             names.map((n) => (
-                              <div key={n} className={away.includes(n) ? 'sch-leave' : undefined} title={away.includes(n) ? 'On leave' : undefined}>
-                                {n}
+                              <div key={n} className={away.includes(n) ? 'sch-leave' : undefined} title={away.includes(n) ? `${n} (on leave)` : n}>
+                                {shortName(n, fits)}
                               </div>
                             ))
                           ) : (
