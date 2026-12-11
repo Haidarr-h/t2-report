@@ -356,3 +356,10 @@ export function removePerson(db: DB, name: string, fromDate: string): number {
   db.schedule = db.schedule.filter((r) => !(r.name === name && r.date >= fromDate));
   return before - db.schedule.length;
 }
+
+/** Delete the whole schedule (e.g. before importing a fresh CSV). Returns how many rows went. */
+export function clearSchedule(db: DB): number {
+  const n = db.schedule.length;
+  db.schedule = [];
+  return n;
+}

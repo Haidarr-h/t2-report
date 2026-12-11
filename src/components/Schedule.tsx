@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useApp } from '../context';
 import ScheduleDialog from './ScheduleDialog';
 import { parseTable } from '../lib/csv';
-import { generateNextWeek, importSchedule, removePerson } from '../lib/ops';
+import { clearSchedule, generateNextWeek, importSchedule, removePerson } from '../lib/ops';
 import { isOffDay, leaveOn, peopleOn, workingOn, ROTA_SHIFTS, rosterNames, sameName, weekOf } from '../lib/selectors';
 import { fmtDate, fmtShortDate, shiftAt, todayWib } from '../lib/shift';
 
@@ -60,6 +60,18 @@ export default function Schedule() {
     }
   };
 
+  /** Delete the whole schedule, every week. It can't be undone from the app, so it asks first. */
+  const clearAll = async () => {
+    if (!db.schedule.length) return toast('The schedule is already empty');
+    if (!window.confirm(`Delete the ENTIRE schedule (${db.schedule.length} rows, every week)?\n\nThis can't be undone from the app.`)) return;
+    try {
+      await mutate((d) => void clearSchedule(d));
+      toast('Schedule cleared');
+    } catch {
+      /* the error banner already shows it */
+    }
+  };
+
   /** Add rows from a CSV file (columns date, shift, name). Existing rows are kept as they are. */
   const importFile = async (file: File | undefined) => {
     if (!file) return;
@@ -100,6 +112,11 @@ export default function Schedule() {
           {edit && (
             <button className="small" onClick={generate} disabled={saving} title="Everyone moves one step: S1 → S3 → S2 → S1">
               Generate next week
+            </button>
+          )}
+          {edit && (
+            <button className="small danger-text" onClick={clearAll} disabled={saving} title="Delete every schedule row, all weeks">
+              Clear all
             </button>
           )}
           {edit && (
