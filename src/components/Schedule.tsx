@@ -92,7 +92,7 @@ export default function Schedule() {
       <div className="eyebrow">Team</div>
       <h1 className="hero">Team schedule</h1>
       <p className="lede">
-        Who is on which shift. Now: <strong>{cur.code}</strong> {onNow.length ? onNow.join(', ') : 'no one listed'}. Everyone's shift moves S1 → S3 → S2 each week.
+        Who is on which shift. Now: <strong>{cur.code}</strong> {onNow.length ? onNow.join(', ') : 'no one listed'}.
       </p>
 
       <div className="table-card">

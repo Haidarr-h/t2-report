@@ -533,7 +533,7 @@ button.tab.on { border-bottom-color: var(--text); }
 .btn-like.disabled { opacity: 0.5; pointer-events: none; }
 
 /* Schedule: leave + popup list */
-.sch-leave { color: var(--danger); text-decoration: line-through; }
+.sch-leave { color: var(--danger); }
 .sch-team { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; max-height: 340px; overflow-y: auto; }
 .sch-team li { display: flex; align-items: center; gap: 6px; border-radius: 8px; padding: 2px 6px; }
 .sch-team li:hover { background: var(--surface-2); }
