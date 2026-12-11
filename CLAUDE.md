@@ -63,7 +63,7 @@ The issue flow (statuses `open`, `pending`, `closed`):
 - **Deleting** asks first (`ConfirmDialog` in `Modal.tsx`) and leaves a record. A timeline entry: an automatic entry says who deleted whose entry, without the text. A deployment: its outcome becomes `deleted`, so it moves to the Closed tab with who and when, and can be restored.
 - **Failed saves** are shown inside the open popup (`saveError` in the context).
 - **Layout** (the Responsive block, kept last in `styles.css`): sidebar down to 961px; below that a bottom menu; at 700px and below, tables become cards and popups fill the screen. Text in the accent color uses `--accent-text` and primary buttons `--primary`, for contrast.
-- **Popups** all use `components/Modal.tsx` (focus stays inside, Esc closes, asks "Discard changes?" when there is unsaved text). Build new ones on it.
+- **Popups** all use `components/Modal.tsx` (focus stays inside, Esc closes, asks "Discard changes?" when there is unsaved text). Build new ones on it. For "are you sure?" use its `ConfirmDialog`, never the browser's `confirm()` or `alert()` (the browser tests fail on those).
 
 This came from the lead's "HO Desk" spec (2026-12-09). From it, only Pending (the lead's "parked") and the export were taken. The Next.js/Supabase stack, roles/admin, API tokens, tags, sections, shift notes and info page were not; for Claude Code access, reading the Google Sheet with the person's own Google access was preferred over app tokens. Recurring tasks and announcements stay removed. Don't add them back unless asked.
 

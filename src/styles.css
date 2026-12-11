@@ -500,6 +500,8 @@ button.tab { background: none; border: none; border-bottom: 2px solid transparen
 button.tab.on { border-bottom-color: var(--text); }
 
 /* ---------- Small additions ---------- */
+input[type='checkbox'] { accent-color: var(--primary); width: 16px; height: 16px; flex-shrink: 0; box-shadow: none; cursor: pointer; }
+.confirm-subject { font-weight: 600; overflow-wrap: anywhere; }
 mark { background: var(--warn-soft); color: var(--warn); border-radius: 3px; font-weight: 600; }
 .closed-dup { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .closed-dup .grow { flex: 1 1 220px; overflow-wrap: anywhere; }

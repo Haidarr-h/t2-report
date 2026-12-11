@@ -96,6 +96,25 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
     bodyBox.current?.focus();
   };
 
+  const [closing, setClosing] = useState(false);
+  const closeIssue = async () => {
+    setClosing(false);
+    // Save a typed update first so it isn't lost.
+    try {
+      await run(
+        (d) => {
+          if (body.trim()) addNote(d, id, { id: draftId, author: by.trim(), body });
+          closeItem(d, id, by.trim());
+        },
+        'Issue closed',
+        'close',
+      );
+    } catch {
+      return; // the error is already shown
+    }
+    clearBody();
+  };
+
   const clearBody = () => {
     setBody('');
     setDraftId(newId());
@@ -402,23 +421,7 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
               <button
                 className="danger"
                 disabled={needName || saving}
-                onClick={async () => {
-                  if (!confirm('Close this issue?')) return;
-                  // Save a typed update first so it isn't lost.
-                  try {
-                    await run(
-                      (d) => {
-                        if (body.trim()) addNote(d, id, { id: draftId, author: by.trim(), body });
-                        closeItem(d, id, by.trim());
-                      },
-                      'Issue closed',
-                      'close',
-                    );
-                  } catch {
-                    return; // the error is already shown
-                  }
-                  clearBody();
-                }}
+                onClick={() => setClosing(true)}
               >
                 {busy('close', 'Close issue', 'Closing…')}
               </button>
@@ -449,6 +452,12 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
       </>
       )}
     </Modal>
+    {closing && (
+      <ConfirmDialog title="Close this issue?" action="Close issue" onConfirm={closeIssue} onCancel={() => setClosing(false)}>
+        <p className="confirm-subject">{item.subject}</p>
+        <p className="muted">{body.trim() ? 'Your typed update is saved too. ' : ''}You can reopen it later.</p>
+      </ConfirmDialog>
+    )}
     {conflict && <ConflictDialog conflict={conflict} onClose={() => setConflict(null)} />}
     </>
   );

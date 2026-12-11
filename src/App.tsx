@@ -16,7 +16,7 @@ import IssueDrawer from './components/IssueDrawer';
 import ExportDialog from './components/ExportDialog';
 import IssueForm from './components/IssueForm';
 import ImportCsv from './components/ImportCsv';
-import { DiscardDialog, popupOpen } from './components/Modal';
+import { ConfirmDialog, DiscardDialog, popupOpen } from './components/Modal';
 import Notes from './components/Notes';
 import Deploys from './components/Deploys';
 import SessionBar from './components/SessionBar';
@@ -58,6 +58,7 @@ export default function App() {
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [pending, setPending] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -221,6 +222,15 @@ export default function App() {
     newIssue: () => setCreating(true),
     setNotesDirty,
   };
+  const loadSample = async () => {
+    setResetting(false);
+    try {
+      await mutate((d) => void Object.assign(d, demoData(ctx.me)));
+      toast('Sample data loaded');
+    } catch {
+      /* the error banner already shows it */
+    }
+  };
   const pageLabel = route.page === 'import' ? 'Import' : PAGES.find((p) => p.id === route.page)!.label;
 
   return (
@@ -287,14 +297,7 @@ export default function App() {
           {!googleConfigured && (
             <div className="banner warn page-banner demo-banner">
               <span className="grow">Local demo mode: Google sign-in isn't configured, so data is saved in this browser only.</span>
-              <button
-                className="small"
-                onClick={async () => {
-                  if (db.items.length && !confirm('Replace the demo data in this browser with fresh sample data?')) return;
-                  await mutate((d) => void Object.assign(d, demoData(ctx.me)));
-                  toast('Sample data loaded');
-                }}
-              >
+              <button className="small" onClick={() => (db.items.length ? setResetting(true) : loadSample())}>
                 Load sample data
               </button>
             </div>
@@ -330,6 +333,11 @@ export default function App() {
             if (id) setOpenId(id);
           }}
         />
+      )}
+      {resetting && (
+        <ConfirmDialog title="Load sample data?" action="Replace" onConfirm={loadSample} onCancel={() => setResetting(false)}>
+          <p className="muted">This replaces the demo data in this browser with fresh sample data.</p>
+        </ConfirmDialog>
       )}
       {leave && (
         <DiscardDialog

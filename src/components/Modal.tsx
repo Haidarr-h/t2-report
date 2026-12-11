@@ -146,15 +146,17 @@ export default function Modal({ label, dirty = false, onClose, role = 'dialog', 
 interface ConfirmProps {
   title: string;
   children: ReactNode;
-  /** Text of the red button. */
+  /** Text of the button that goes ahead. */
   action: string;
+  /** Red for deleting, closing or discarding; otherwise the normal blue. */
+  tone?: 'danger' | 'primary';
   cancel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-/** "Are you sure?" before deleting or discarding something. The safe button has the focus. */
-export function ConfirmDialog({ title, children, action, cancel = 'Cancel', onConfirm, onCancel }: ConfirmProps) {
+/** "Are you sure?" Use this instead of the browser's confirm(). The safe button has the focus. */
+export function ConfirmDialog({ title, children, action, tone = 'danger', cancel = 'Cancel', onConfirm, onCancel }: ConfirmProps) {
   return (
     <Modal label={title} role="alertdialog" className="card modal confirm-modal" onClose={onCancel}>
       {() => (
@@ -162,12 +164,19 @@ export function ConfirmDialog({ title, children, action, cancel = 'Cancel', onCo
           <h2>{title}</h2>
           {children}
           <div className="row end">
-            <button type="button" className="danger" onClick={onConfirm}>
+            {tone === 'primary' && (
+              <button type="button" className="ghost" autoFocus onClick={onCancel}>
+                {cancel}
+              </button>
+            )}
+            <button type="button" className={tone} onClick={onConfirm}>
               {action}
             </button>
-            <button type="button" className="primary" autoFocus onClick={onCancel}>
-              {cancel}
-            </button>
+            {tone === 'danger' && (
+              <button type="button" className="primary" autoFocus onClick={onCancel}>
+                {cancel}
+              </button>
+            )}
           </div>
         </>
       )}

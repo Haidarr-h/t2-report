@@ -11,7 +11,9 @@ const inDlg = () => p.evaluate(() => !!document.activeElement.closest('[aria-mod
 async function step(name, fn) { try { await fn(); } catch (e) { fail(name, String(e.message).split('\n')[0]); await p.goto(U); await w(500); } }
 
 await p.goto(U); await w(1500);
-await p.click('text=Load sample data'); await w(600);
+await p.click('text=Load sample data'); await w();
+ok('sample data: asks', (await n(DIS)) === 1);
+await p.click(DIS + ' .danger'); await w(600);
 
 ok('greeting', !(await p.innerText('.hero')).includes('night'));
 ok('no small title', (await n('.crumb-title')) === 0);
@@ -66,6 +68,24 @@ await step('new issue', async () => {
   await p.click('text=Keep editing'); await w(); await p.click('text=Create issue'); await w(500);
   ok('created -> drawer w/ focus', (await n('.drawer')) === 1 && await inDlg()); await p.keyboard.press('Escape'); await w(); ok('drawer closed', (await n('[aria-modal]')) === 0);
 });
+await step('close issue', async () => {
+  await go('work-items');
+  const row = p.locator('tbody tr', { hasText: 'never updated' });
+  await row.click(); await w(); await p.fill('.drawer > textarea', 'closing note');
+  await p.click('.drawer >> text="Close issue"'); await w();
+  ok('close: asks', (await p.innerText(DIS)).includes('never updated') && (await p.innerText(DIS)).includes('update is saved too')); await p.screenshot({ path: 'popups-close.png' });
+  ok('close: Cancel focused', (await p.evaluate(() => document.activeElement.innerText)) === 'Cancel');
+  await p.keyboard.press('Escape'); await w(); ok('close: Esc cancels', (await n(DIS)) === 0 && (await p.inputValue('.drawer > textarea')) === 'closing note');
+  await p.click('.drawer >> text="Close issue"'); await p.click(DIS + ' .danger'); await w(500);
+  ok('close: closed, update kept', (await p.innerText('.drawer .badges')).includes('Closed by') && (await p.innerText('.timeline')).includes('closing note'));
+  await p.keyboard.press('Escape'); await w(); ok('close: off the list', (await row.count()) === 0);
+});
+await step('ack all', async () => {
+  await go('dashboard'); await p.click('.panel-head >> text=Ack all'); await w();
+  ok('ack all: asks', (await p.innerText(DIS)).includes('rechecked the emails')); await p.screenshot({ path: 'popups-ack.png' });
+  await p.click(DIS + ' >> text="Cancel"'); await w(); ok('ack all: cancel', (await n(DIS)) === 0 && (await n('.panel-head >> text=Ack all')) === 1);
+  await p.click('.panel-head >> text=Ack all'); await p.click(DIS + ' .primary'); await w(500); ok('ack all: done', (await n('.panel-head >> text=Ack all')) === 0 && (await n(DIS)) === 0);
+});
 await step('deploys', async () => {
   await go('deploys'); ok('3 open incl needs result', (await n('tbody tr')) === 3 && (await n('text=Needs result')) === 1);
   await p.locator('tbody tr', { hasText: 'date passed' }).click(); await w(); await p.keyboard.press('Escape'); await w(); ok('deploy esc', (await n('[role=dialog]')) === 0);
@@ -76,7 +96,7 @@ await step('closed filter', async () => {
   await go('dashboard'); const c = (await p.locator('.stat-value').allInnerTexts())[4]; await p.click('.stat-card >> nth=4'); await w();
   ok('card -> this month', (await hash()).endsWith('this-month') && String(await n('tbody tr')) === c, await hash());
   await p.selectOption('.period-filter select', 'last-month'); await w(); ok('last month', (await n('tbody tr')) === 1);
-  await p.selectOption('.period-filter select', 'all'); await w(); ok('all', (await n('tbody tr')) === 3);
+  await p.selectOption('.period-filter select', 'all'); await w(); ok('all', (await n('tbody tr')) === 4);
 });
 await step('search', async () => {
   await go('dashboard'); await p.focus('.top-search input'); await p.keyboard.type('subject', { delay: 60 }); await w();

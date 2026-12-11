@@ -22,7 +22,11 @@ export async function newPage(options = {}) {
   });
   const page = await context.newPage();
   await page.clock.install({ time: NOW });
-  page.on('dialog', (d) => d.accept());
+  // The app has its own popups: a browser one (confirm, alert) is a mistake. Except "Leave site?".
+  page.on('dialog', (d) => {
+    if (d.type() !== 'beforeunload') fail('browser popup instead of ConfirmDialog:', d.message());
+    return d.accept();
+  });
   return page;
 }
 
