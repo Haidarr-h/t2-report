@@ -572,7 +572,7 @@ describe('team schedule', () => {
     expect(weekOf('2026-10-12')[0]).toBe('2026-10-12');
   });
   it('matches names loosely', () => {
-    expect(sameName('Naufal Husain Al- Thaariq', 'naufal husain al-thaariq')).toBe(true);
+    expect(sameName('Dewi Anggraini Al- Hakim', 'dewi anggraini al-hakim')).toBe(true);
     expect(sameName('', '')).toBe(false);
   });
 });
