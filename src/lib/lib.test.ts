@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { importSchedule, generateNextWeek, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { removePerson, importSchedule, generateNextWeek, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
-import { closedIn, followUp, isDeployClosed, isOffDay, isStale, lastUpdate, needsAck, needsResult, notesOf, peopleOn, sameName, weekOf } from './selectors';
+import { leaveOn, workingOn, closedIn, followUp, isDeployClosed, isOffDay, isStale, lastUpdate, needsAck, needsResult, notesOf, peopleOn, sameName, weekOf } from './selectors';
 import { ackWindowStart, shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
 import { TABLES, type DB } from './types';
@@ -556,9 +556,9 @@ describe('support deploy', () => {
 describe('team schedule', () => {
   const db = emptyDB();
   db.schedule = [
-    { id: 'a', date: '2026-10-05', shift: 'S1', name: 'Zed', updated_by: '', updated_at: '' },
-    { id: 'b', date: '2026-10-05', shift: 'S1', name: 'Amy', updated_by: '', updated_at: '' },
-    { id: 'c', date: '2026-10-10', shift: 'S1', name: 'OFF', updated_by: '', updated_at: '' },
+    { id: 'a', date: '2026-10-05', shift: 'S1', name: 'Zed', status: '', updated_by: '', updated_at: '' },
+    { id: 'b', date: '2026-10-05', shift: 'S1', name: 'Amy', status: '', updated_by: '', updated_at: '' },
+    { id: 'c', date: '2026-10-10', shift: 'S1', name: 'OFF', status: '', updated_by: '', updated_at: '' },
   ];
   it('lists people sorted, ignores OFF markers', () => {
     expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy', 'Zed']);
@@ -632,10 +632,40 @@ describe('schedule import', () => {
       { date: '2026-10-05', shift: 'S9', name: 'Bad' },
       { date: '2026-10-05', shift: 'S2', name: '' },
     ];
-    expect(importSchedule(db, rows, 'Me')).toEqual({ added: 3, existing: 0, ignored: 1, invalid: 3 });
+    expect(importSchedule(db, rows, 'Me')).toEqual({ added: 3, existing: 0, updated: 0, ignored: 1, invalid: 3 });
     expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy', 'Zed Q']);
     expect(isOffDay(db, '2026-10-10', 'S1')).toBe(true);
     expect(importSchedule(db, rows, 'Me')).toMatchObject({ added: 0, existing: 3 });
     expect(db.schedule).toHaveLength(3);
+  });
+});
+
+describe('remove person', () => {
+  it('removes from the date on, keeps earlier days', () => {
+    const db = emptyDB();
+    for (const d of ['2026-12-10', '2026-12-11', '2026-12-12']) setShiftPeople(db, d, 'S2', ['Amy', 'Zed'], 'x');
+    expect(removePerson(db, 'Zed', '2026-12-11')).toBe(2);
+    expect(peopleOn(db, '2026-12-10', 'S2')).toEqual(['Amy', 'Zed']);
+    expect(peopleOn(db, '2026-12-12', 'S2')).toEqual(['Amy']);
+  });
+});
+
+describe('leave', () => {
+  it('keeps people on leave in the team but not in who works', () => {
+    const db = emptyDB();
+    setShiftPeople(db, '2026-10-05', 'S1', ['Amy', 'Zed'], 'x', ['Zed']);
+    expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy', 'Zed']);
+    expect(leaveOn(db, '2026-10-05', 'S1')).toEqual(['Zed']);
+    expect(workingOn(db, '2026-10-05', 'S1')).toEqual(['Amy']);
+  });
+  it('import marks existing rows as leave, and the rotation drops the mark', () => {
+    const db = emptyDB();
+    for (let d = 5; d <= 9; d++) setShiftPeople(db, `2026-10-0${d}`, 'S1', ['Amy', 'Zed'], 'x');
+    const r = importSchedule(db, [{ date: '2026-10-06', shift: 'S1', name: 'Zed', status: 'leave' }], 'Me');
+    expect(r).toMatchObject({ added: 0, updated: 1 });
+    expect(leaveOn(db, '2026-10-06', 'S1')).toEqual(['Zed']);
+    generateNextWeek(db, '2026-10-06', 'Me');
+    expect(leaveOn(db, '2026-10-13', 'S3')).toEqual([]);
+    expect(peopleOn(db, '2026-10-13', 'S3')).toEqual(['Amy', 'Zed']);
   });
 });

@@ -1,44 +1,41 @@
 import { useState } from 'react';
 import { useApp } from '../context';
 import { setShiftPeople } from '../lib/ops';
-import { isOffDay, peopleOn, ROTA_SHIFTS, rosterNames } from '../lib/selectors';
+import { isOffDay, leaveOn, peopleOn, ROTA_SHIFTS, rosterNames } from '../lib/selectors';
 import { fmtDate } from '../lib/shift';
 import Modal from './Modal';
 
-/** Choose who works one shift on one day (or mark it OFF / clear it). */
+/**
+ * One shift on one day. The team is already listed (it follows the rotation), so the usual job is to tick who is on
+ * leave. Swaps: remove someone with ✕, or add another name.
+ */
 export default function ScheduleDialog({ date, shift, onClose }: { date: string; shift: string; onClose: () => void }) {
   const { db, me, mutate, toast, saving } = useApp();
   const info = ROTA_SHIFTS.find((s) => s.code === shift)!;
-  const [initial] = useState(() => peopleOn(db, date, shift));
-  const [picked, setPicked] = useState<string[]>(initial);
-  const [off, setOff] = useState(() => isOffDay(db, date, shift));
-  const [added, setAdded] = useState<string[]>([]);
+  const [initial] = useState(() => ({ team: peopleOn(db, date, shift), leave: leaveOn(db, date, shift), off: isOffDay(db, date, shift) }));
+  const [team, setTeam] = useState<string[]>(initial.team);
+  const [leave, setLeave] = useState<string[]>(initial.leave);
+  const [off, setOff] = useState(initial.off);
   const [draft, setDraft] = useState('');
-  const roster = [...new Set([...rosterNames(db), ...added])].sort((a, b) => a.localeCompare(b));
+  const roster = rosterNames(db).filter((n) => !team.includes(n));
 
   /** Where else a person already works that day (another shift = probably a mistake). */
   const elsewhere = (n: string) => ROTA_SHIFTS.filter((s) => s.code !== shift && peopleOn(db, date, s.code).includes(n)).map((s) => s.label);
-  const clash = picked.filter((n) => elsewhere(n).length);
-  const dirty = off !== isOffDay(db, date, shift) || picked.join('|') !== initial.join('|') || draft.trim() !== '';
+  const dirty = off !== initial.off || team.join('|') !== initial.team.join('|') || leave.slice().sort().join('|') !== initial.leave.slice().sort().join('|') || draft.trim() !== '';
 
-  const toggle = (n: string) => {
-    setOff(false);
-    setPicked((p) => (p.includes(n) ? p.filter((x) => x !== n) : [...p, n]));
-  };
-  const addName = () => {
+  const add = () => {
     const n = draft.trim().replace(/\s+/g, ' ');
     if (!n || n.toUpperCase() === 'OFF') return;
-    const known = roster.find((r) => r.toLowerCase() === n.toLowerCase()) ?? n;
-    if (!roster.includes(known)) setAdded((a) => [...a, known]);
-    setPicked((p) => (p.includes(known) ? p : [...p, known]));
+    const known = rosterNames(db).find((r) => r.toLowerCase() === n.toLowerCase()) ?? n;
+    setTeam((t) => (t.includes(known) ? t : [...t, known]));
     setOff(false);
     setDraft('');
   };
 
-  const save = async (names: string[], msg: string) => {
+  const save = async (names: string[], leaving: string[], msg: string) => {
     if (saving) return;
     try {
-      await mutate((d) => setShiftPeople(d, date, shift, names, me));
+      await mutate((d) => setShiftPeople(d, date, shift, names, me, leaving));
       toast(msg);
       onClose();
     } catch {
@@ -52,8 +49,8 @@ export default function ScheduleDialog({ date, shift, onClose }: { date: string;
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (draft.trim()) return addName();
-            save(off ? ['OFF'] : picked, 'Schedule saved');
+            if (draft.trim()) return add();
+            save(off ? ['OFF'] : team, leave.filter((n) => team.includes(n)), 'Schedule saved');
           }}
         >
           <div className="row between">
@@ -64,40 +61,55 @@ export default function ScheduleDialog({ date, shift, onClose }: { date: string;
               ✕
             </button>
           </div>
-          <p className="muted small">{fmtDate(date)}</p>
+          <p className="muted small">{fmtDate(date)}. Tick the people who are on leave.</p>
 
-          <div className="stack">
-            <div className="sch-picker">
-              {roster.map((n) => (
-                <label key={n} className="inline sch-pick">
-                  <input type="checkbox" checked={picked.includes(n)} onChange={() => toggle(n)} /> {n}
-                  {picked.includes(n) && elsewhere(n).length > 0 && <span className="badge stale">also {elsewhere(n).join(', ')}</span>}
+          {team.length === 0 && <p className="muted">Nobody listed yet. Add a name below.</p>}
+          <ul className="sch-team">
+            {team.map((n) => (
+              <li key={n} className={leave.includes(n) ? 'on-leave' : ''}>
+                <label className="sch-line">
+                  <input type="checkbox" checked={leave.includes(n)} disabled={off} onChange={(e) => setLeave((l) => (e.target.checked ? [...l, n] : l.filter((x) => x !== n)))} />
+                  <span className="sch-name">{n}</span>
+                  <span className="sch-tag">{leave.includes(n) ? 'On leave' : 'Leave?'}</span>
+                  {elsewhere(n).length > 0 && <span className="badge stale">also {elsewhere(n).join(', ')}</span>}
                 </label>
-              ))}
-            </div>
+                <button type="button" className="ghost small" title="Take off this shift (swap)" aria-label={`Remove ${n}`} onClick={() => (setTeam((t) => t.filter((x) => x !== n)), setLeave((l) => l.filter((x) => x !== n)))}>
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <div className="stack" style={{ marginTop: 12 }}>
             <label>
-              Add a name
+              Add someone to this shift
               <input
+                list="sch-roster"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     e.stopPropagation();
-                    addName();
+                    add();
                   }
                 }}
-                placeholder="Full name, then Enter"
+                placeholder="Pick or type a name, then Enter"
               />
+              <datalist id="sch-roster">
+                {roster.map((n) => (
+                  <option key={n} value={n} />
+                ))}
+              </datalist>
             </label>
-            <label className="inline">
-              <input type="checkbox" checked={off} onChange={(e) => (setOff(e.target.checked), e.target.checked && setPicked([]))} /> Nobody works this shift that day (OFF)
+            <label className="sch-line">
+              <input type="checkbox" checked={off} onChange={(e) => setOff(e.target.checked)} />
+              <span>Nobody works this shift that day (OFF)</span>
             </label>
-            {clash.length > 0 && <p className="muted small">{clash.join(', ')} already work(s) another shift that day.</p>}
           </div>
 
           <div className="row between" style={{ marginTop: 14 }}>
-            <button type="button" className="ghost small" disabled={saving} onClick={() => save([], 'Cleared')}>
+            <button type="button" className="ghost small" disabled={saving} onClick={() => save([], [], 'Cleared')}>
               Clear
             </button>
             <button className="primary" disabled={saving}>
