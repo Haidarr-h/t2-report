@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context';
 import { ConflictError } from '../lib/merge';
 import { ackItem, addNote, closeItem, deleteNote, detailsOf, editItem, editNote, pendingOf, reopenItem, resumeItem, setPending, splitRemind, type ItemDetails, type PendingInput } from '../lib/ops';
+import { QUICK_UPDATES } from '../lib/quick';
 import { followUp, needsAck, notesOf } from '../lib/selectors';
 import { ago, fmtDate, fmtWib, todayWib } from '../lib/shift';
 import { newId } from '../lib/storage';
@@ -87,6 +88,13 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
     ) : (
       idle
     );
+
+  const bodyBox = useRef<HTMLTextAreaElement>(null);
+  /** Put a ready-made text in the update box (on its own line). It isn't saved yet, so it can still be changed. */
+  const addQuick = (text: string) => {
+    setBody((b) => (b.trim() ? `${b.trimEnd()}\n${text}` : text));
+    bodyBox.current?.focus();
+  };
 
   const clearBody = () => {
     setBody('');
@@ -350,6 +358,8 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
           <>
             <h3>Add update</h3>
             <textarea
+              ref={bodyBox}
+              aria-label="Add update"
               rows={3}
               value={body}
               onChange={(e) => setBody(e.target.value)}
@@ -358,6 +368,13 @@ export default function IssueDrawer({ id, onClose }: { id: string; onClose: () =
               }}
               placeholder="e.g. Followed up with the app owner by email, waiting for reply (Ctrl+Enter to save)"
             />
+            <div className="quick-updates" role="group" aria-label="Quick texts">
+              {QUICK_UPDATES.map((t) => (
+                <button key={t} type="button" onClick={() => addQuick(t)}>
+                  {t}
+                </button>
+              ))}
+            </div>
           </>
         )}
         <div className="row wrap">

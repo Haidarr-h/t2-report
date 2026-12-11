@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../context';
-import { closedIn, followUp, isStale, lastUpdate, needsAck, type Period } from '../lib/selectors';
+import { closedIn, followUp, isStale, lastUpdate, needsAck, searchNotes, snippet, type Period } from '../lib/selectors';
 import { ago, fmtRemind, fmtWib } from '../lib/shift';
 import type { Item } from '../lib/types';
 import AckAllButton from './AckAll';
@@ -61,15 +61,16 @@ export default function WorkItems({ view, period, focusSearch, onSearchFocused }
     all: () => true,
   };
 
+  const needle = q.trim().toLowerCase();
+  const inNotes = useMemo(() => (needle ? searchNotes(db, needle) : null), [db, needle]);
   const list = useMemo(() => {
-    const needle = q.trim().toLowerCase();
     return db.items
       .filter(match[view])
       .filter((i) => view !== 'closed' || closedIn(i, period, now))
-      .filter((i) => !needle || `${i.ticket_id} ${i.subject} ${i.raised_by}`.toLowerCase().includes(needle))
+      .filter((i) => !needle || `${i.ticket_id} ${i.subject} ${i.raised_by}`.toLowerCase().includes(needle) || inNotes?.has(i.id))
       .sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db.items, view, period, q, now, me]);
+  }, [db.items, view, period, needle, inNotes, now, me]);
 
   return (
     <div>
@@ -90,7 +91,7 @@ export default function WorkItems({ view, period, focusSearch, onSearchFocused }
         <div className="filter-row">
           <label className="search-field">
             <IconSearch size={16} />
-            <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ticket, subject, raised by…" />
+            <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ticket, subject, updates…" />
             {q && (
               <button className="icon-btn" onClick={() => setQ('')} aria-label="Clear search">
                 <IconX size={14} />
@@ -139,13 +140,23 @@ export default function WorkItems({ view, period, focusSearch, onSearchFocused }
               <tbody>
                 {list.map((i) => {
                   const last = lastUpdate(db, i.id);
+                  // Found in an update: show that one, with the word marked.
+                  const hit = snippet(inNotes?.get(i.id)?.body ?? '', needle);
                   const fu = followUp(i, now);
                   return (
                     <tr key={i.id} onClick={() => openIssue(i.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && openIssue(i.id)}>
                       <td className="col-ticket">{i.ticket_id ? <span className="ticket-chip">{i.ticket_id}</span> : <span className="muted">—</span>}</td>
                       <td className="col-subject">
                         <div className="cell-title">{i.subject}</div>
-                        {last && <div className="cell-sub">{last.body}</div>}
+                        {hit ? (
+                          <div className="cell-sub">
+                            {hit[0]}
+                            <mark>{hit[1]}</mark>
+                            {hit[2]}
+                          </div>
+                        ) : (
+                          last && <div className="cell-sub">{last.body}</div>
+                        )}
                       </td>
                       <td className="col-person">
                         {i.raised_by ? (

@@ -4,3 +4,4 @@ dist/
 *.db-*
 .env
 data/
+e2e/out/

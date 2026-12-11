@@ -232,6 +232,13 @@ export function findOpenByTicket(db: DB, ticket: string): Item | undefined {
   return t ? db.items.find((i) => i.status !== 'closed' && i.ticket_id === t) : undefined;
 }
 
+/** The most recently closed issue with this ticket number, to offer reopening it. */
+export function findClosedByTicket(db: DB, ticket: string): Item | undefined {
+  const t = ticket.trim();
+  if (!t) return undefined;
+  return db.items.filter((i) => i.status === 'closed' && i.ticket_id === t).sort((a, b) => b.closed_at.localeCompare(a.closed_at))[0];
+}
+
 /** Add issues and timeline entries whose id isn't in the data yet (one-time CSV import). */
 export function importRows(db: DB, items: Item[], notes: Note[]): { items: number; notes: number } {
   const haveItems = new Set(db.items.map((i) => i.id));

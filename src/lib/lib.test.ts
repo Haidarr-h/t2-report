@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, restoreDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, restoreDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findClosedByTicket, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
-import { closedIn, followUp, isDeployClosed, isStale, lastUpdate, needsAck, needsResult, notesOf } from './selectors';
+import { closedIn, followUp, isDeployClosed, isStale, lastUpdate, needsAck, needsResult, notesOf, searchNotes, snippet } from './selectors';
 import { ackWindowStart, shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
 import { ConflictError, SaveStopped } from './merge';
@@ -559,6 +559,59 @@ describe('export', () => {
     expect(sheets.map((s) => [s.name, s.rows.length])).toEqual([['HO', 1], ['Pending', 1], ['Closed', 1], ['Timeline', 7]]);
     expect(sheets[1].rows[0]).toContain('Wait app owner');
     expect(xlsxSheets(db, '2026-12-09')[2].rows).toHaveLength(0);
+  });
+});
+
+describe('what changed this shift', () => {
+  it('marks new and updated issues and deployments since the shift started', () => {
+    const db = emptyDB();
+    at('2026-12-08T08:00:00+07:00');
+    const a = createItem(db, { subject: 'old, updated', ticket_id: '', raised_by: 'A' });
+    createItem(db, { subject: 'old, untouched', ticket_id: '', raised_by: 'A' });
+    const c = createItem(db, { subject: 'old, only renamed', ticket_id: '', raised_by: 'A' });
+    const d = createItem(db, { subject: 'old, now pending', ticket_id: '', raised_by: 'A' });
+    const dep = saveDeploy(db, null, { ref: 'CRQ1', email: '', notes: '', exec_date: '2026-12-10' }, 'A');
+    saveDeploy(db, null, { ref: 'CRQ2', email: '', notes: '', exec_date: '2026-12-10' }, 'A');
+    at('2026-12-08T16:00:00+07:00');
+    addNote(db, a, { author: 'A', body: 'FU' });
+    editItem(db, c, { subject: 'old, renamed', ticket_id: '', raised_by: 'A' }, 'A');
+    setPending(db, d, { reason: 'Vendor', remind_at: '' }, 'A');
+    createItem(db, { subject: 'brand new', ticket_id: '', raised_by: 'A' });
+    saveDeploy(db, dep, { ref: 'CRQ1', email: 'x', notes: '', exec_date: '2026-12-10' }, 'A');
+    const marked = hoText(db, Date.now(), 3, undefined, true);
+    for (const s of ['. [UPDATED] old, updated', '. old, untouched', '. old, renamed', '. [UPDATED] old, now pending', '. [NEW] brand new', '. [UPDATED] CRQ1', '. CRQ2']) expect(marked).toContain(s);
+    expect(hoText(db)).not.toContain('[NEW]');
+    // Exported late: still everything since the chosen shift started.
+    at('2026-12-08T23:10:00+07:00');
+    expect(hoText(db, Date.now(), 3, undefined, true)).not.toContain('[NEW]');
+    expect(hoText(db, Date.now(), 3, 2, true)).toContain('[NEW] brand new');
+  });
+});
+
+describe('search and closed tickets', () => {
+  it('finds words in updates, newest first, but not in automatic entries', () => {
+    const db = emptyDB();
+    const id = createItem(db, { subject: 'x', ticket_id: '', raised_by: 'A' });
+    addNote(db, id, { author: 'A', body: 'Restart Host-9 done' });
+    addNote(db, id, { author: 'A', body: 'host-9 is full again' });
+    expect(searchNotes(db, 'host-9').get(id)?.body).toBe('host-9 is full again');
+    expect(searchNotes(db, 'issue created').size).toBe(0);
+    expect(snippet('Restart Host-9 done', 'host-9')).toEqual(['Restart ', 'Host-9', ' done']);
+    expect(snippet('a'.repeat(50) + 'host', 'host', 10)![0]).toBe('…' + 'a'.repeat(10));
+    expect(snippet('abc', 'zzz')).toBeNull();
+  });
+
+  it('finds the latest closed issue with the same ticket', () => {
+    const db = emptyDB();
+    const make = () => createItem(db, { subject: 'x', ticket_id: 'INCM-1', raised_by: 'A' });
+    const first = make();
+    closeItem(db, first, 'A');
+    at('2026-12-09T10:00:00+07:00');
+    const second = make();
+    expect(findClosedByTicket(db, ' INCM-1 ')?.id).toBe(first);
+    closeItem(db, second, 'A');
+    expect(findClosedByTicket(db, 'INCM-1')?.id).toBe(second);
+    expect(findClosedByTicket(db, '')).toBeUndefined();
   });
 });
 

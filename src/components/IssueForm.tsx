@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../context';
-import { createItem, DuplicateError, findOpenByTicket } from '../lib/ops';
+import { createItem, DuplicateError, findClosedByTicket, findOpenByTicket, reopenItem } from '../lib/ops';
+import { fmtWib } from '../lib/shift';
 import { newId } from '../lib/storage';
 import type { Item } from '../lib/types';
 import Modal from './Modal';
@@ -20,6 +21,7 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
 
   const found = findOpenByTicket(db, ticket);
   const dup = found?.id === rowId ? undefined : found;
+  const closed = dup ? undefined : findClosedByTicket(db, ticket);
   const valid = subject.trim() && raisedBy.trim();
 
   const dirty = subject.trim() !== '' || ticket.trim() !== '' || raisedBy !== me;
@@ -39,6 +41,16 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
     }
     toast('Issue created');
     onClose(rowId);
+  };
+
+  const reopen = async (id: string) => {
+    try {
+      await mutate((d) => reopenItem(d, id, me));
+    } catch {
+      return; // the error is already shown
+    }
+    toast('Issue reopened');
+    onClose(id);
   };
 
   return (
@@ -81,6 +93,16 @@ export default function IssueForm({ onClose }: { onClose: (id?: string) => void 
           <p className="banner warn">
             This ticket is already on an open issue: <strong>{dup.subject}</strong>
           </p>
+        )}
+        {closed && (
+          <div className="banner warn closed-dup">
+            <span className="grow">
+              This ticket was closed{closed.closed_by && ` by ${closed.closed_by}`}, {fmtWib(closed.closed_at)}: <strong>{closed.subject}</strong>
+            </span>
+            <button type="button" className="small" disabled={saving} onClick={() => reopen(closed.id)}>
+              Reopen it instead
+            </button>
+          </div>
         )}
         <div className="row end">
           <button type="button" className="ghost" onClick={close}>

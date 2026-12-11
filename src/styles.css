@@ -499,6 +499,14 @@ label.check input { width: auto; }
 button.tab { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; box-shadow: none; }
 button.tab.on { border-bottom-color: var(--text); }
 
+/* ---------- Small additions ---------- */
+mark { background: var(--warn-soft); color: var(--warn); border-radius: 3px; font-weight: 600; }
+.closed-dup { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.closed-dup .grow { flex: 1 1 220px; overflow-wrap: anywhere; }
+.closed-dup button { color: var(--text); }
+.quick-updates { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.quick-updates button { padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 500; color: var(--text-2); box-shadow: none; white-space: normal; text-align: left; }
+
 /* ---------- Responsive ----------
    Keep this block last, so it wins over the rules above.
    > 1250 full · 961-1250 slim sidebar · <= 960 bottom menu · <= 700 cards and full-screen popups */
@@ -636,6 +644,7 @@ button.tab.on { border-bottom-color: var(--text); }
   .table td.col-status { grid-area: status; max-width: 46vw; text-align: right; }
   .table td.col-when { grid-area: when; display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--muted); font-size: 12.5px; }
 
+  .export-options label.check input { flex: none !important; }
   .export-options label.inline { white-space: normal; flex: 1 1 100%; justify-content: space-between; }
   .export-options label.inline select, .export-options label.inline input { flex: 0 1 60%; min-width: 0; }
   .export-options > .spacer { display: none; }
@@ -690,6 +699,7 @@ button.tab.on { border-bottom-color: var(--text); }
   .tl-edit, .icon-btn { min-width: 40px; }
   .tl-head { min-height: 32px; }
   .tl-actions { margin-block: -6px; }
+  .quick-updates button { min-height: 36px; }
   .theme-seg button { min-height: 36px; min-width: 38px; }
   .more-btn { padding-block: 8px; }
   .link-btn { display: inline-flex; align-items: center; min-height: 40px; }

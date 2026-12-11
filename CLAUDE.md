@@ -45,14 +45,14 @@ Notes are a mix of Bahasa Indonesia and English.
 
 The user wants the app **as simple as possible**. The layout has a sidebar with four menus (styled like the team's other internal tool):
 - **Dashboard:** stat cards (open, needs follow-up, needs ack, pending, closed this month), latest updates, needs-follow-up list.
-- **Work items:** a table of issues, with tabs Open / Pending / Needs follow-up / Needs ack / Raised by me / Closed / All. The Closed tab has a month filter (`#work-items/closed/this-month`).
+- **Work items:** a table of issues (search also covers written updates, `searchNotes`), with tabs Open / Pending / Needs follow-up / Needs ack / Raised by me / Closed / All. The Closed tab has a month filter (`#work-items/closed/this-month`).
 - **Support deploy:** deployments that shift 1 collects, shift 2 passes on and shift 3 executes (`deploys` tab; `Deploy` in `lib/types.ts`). A form takes the CRQ / SR number, related email, additional notes and execution date (WIB date). Tabs Open and Closed: a deployment is closed only once it has a result (`isDeployClosed` in `lib/selectors.ts`). Once its date has passed without one, it stays open, and in the HO text, as "Needs result" (`needsResult`). Results: success, success with note, failed (note required), canceled (`setDeployOutcome`), or rescheduled (`rescheduleDeploy`: moves the date, clears the result, logs the move in the notes, so it is open again). Open deployments are added to the HO text under "Support Deployment :" (soonest first).
 - **Notes:** one shared free-text page for handover items that are not issues (CRQ, reminders). Stored in the `extra_notes` tab (one row, id `ho-extra`, saved with `setExtra`) and appended to the end of the HO text.
-- **Export HO** (top bar button): copy the HO text in the old format (Pending section, then HO, latest 1/3/all updates per issue; the shift is automatic, with an override for a late export), or download an Excel file (sheets HO, Pending, Closed since a date, Timeline). Logic in `lib/export.ts`; the Excel library (`write-excel-file`) is loaded only on download.
+- **Export HO** (top bar button): copy the HO text in the old format (Pending section, then HO, latest 1/3/all updates per issue; the shift is automatic, with an override for a late export; `[NEW]` / `[UPDATED]` marks what changed since that shift started, `changeMark`, can be switched off), or download an Excel file (sheets HO, Pending, Closed since a date, Timeline). Logic in `lib/export.ts`; the Excel library (`write-excel-file`) is loaded only on download.
 
 The issue flow (statuses `open`, `pending`, `closed`):
-- **New issue:** email subject, ticket no., raised by.
-- **Issue view:** add a timeline update (with author), edit subject or ticket.
+- **New issue:** email subject, ticket no., raised by. If the ticket was closed before, it offers to reopen that issue instead.
+- **Issue view:** add a timeline update (with author; quick texts come from `lib/quick.ts`), edit subject or ticket.
 - **Pending** = waiting on someone outside T2 (app owner, infra, vendor, a deployment). Setting it needs a free-text reason, an optional "remind me at" date and time (`pending_reason`, `remind_at` YYYY-MM-DD, `remind_time` HH:mm WIB) and an optional "no follow-up (takedown)" flag (`follow_up = none`). Pending → back to open, or straight to closed.
 - **Closed** = the ticket is done. Only closed issues can be reopened.
 - **Needs ack** (`needsAck` in `lib/selectors.ts`): every shift rechecks the mailbox of every open issue (not pending, not closed) and presses Ack in the issue view (`acked_at`, `acked_by` on the issue; `ackItem` in `lib/ops.ts`; no timeline entry, and it doesn't reset the 48h follow-up clock). The ack window opens 1h before each shift ends (06:00, 14:00, 22:00 WIB, `ackWindowStart` in `lib/shift.ts`); an issue needs an ack until it is acked at or after the latest window start. Shown as a Dashboard panel under Needs follow-up and a Work items tab.
@@ -75,7 +75,7 @@ This came from the lead's "HO Desk" spec (2026-12-09). From it, only Pending (th
 - Times are WIB `+07:00` ISO strings, from `lib/shift.ts` (`wibIso`, `shiftAt`). Don't use `new Date().toISOString()` for stored values.
 - The UI text is a mix of Bahasa Indonesia and English, like the team's own messages. 
 - Gmail cross-checking (phase 2) will need a backend. It's not built yet.
-- Tests: `npm test` (vitest, `src/lib/lib.test.ts`). Fixtures must be sanitized samples. Old CSV data can be imported once via the hidden `#import` page.
+- Tests: `npm test` (vitest, `src/lib/lib.test.ts`) and `npm run test:browser [name]` (`e2e/*.test.mjs`: the app in headless Edge, with a simulated Google Sheet; it ignores `.env`, so it can't reach the real Sheet; screenshots in `e2e/out`, gitignored). Fixtures must be sanitized samples. Old CSV data can be imported once via the hidden `#import` page.
 
 ## Conventions
 

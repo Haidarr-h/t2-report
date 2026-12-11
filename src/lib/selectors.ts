@@ -41,6 +41,26 @@ export function lastUpdate(db: DB, itemId: string): Note | undefined {
   return notesOf(db, itemId).filter((n) => n.kind !== 'system').at(-1);
 }
 
+/** Newest written update of each issue that contains `needle` (lower case), by issue id. */
+export function searchNotes(db: DB, needle: string): Map<string, Note> {
+  const found = new Map<string, Note>();
+  for (const n of db.notes) {
+    if (n.kind === 'system' || !n.body.toLowerCase().includes(needle)) continue;
+    const best = found.get(n.item_id);
+    if (!best || n.created_at >= best.created_at) found.set(n.item_id, n);
+  }
+  return found;
+}
+
+/** The part of `text` around the first `needle` (lower case), as [before, match, after]. null = not in it. */
+export function snippet(text: string, needle: string, around = 40): [string, string, string] | null {
+  const at = text.toLowerCase().indexOf(needle);
+  if (!needle || at < 0) return null;
+  const end = at + needle.length;
+  const from = at > around ? at - around : 0;
+  return [(from ? '…' : '') + text.slice(from, at), text.slice(at, end), text.slice(end)];
+}
+
 /** A deployment is closed only once it has a result. */
 export const isDeployClosed = (d: Deploy) => !!d.outcome;
 
