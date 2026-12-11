@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCsv, parseTable, toCsv } from './csv';
-import { generateNextWeek, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
+import { importSchedule, generateNextWeek, setShiftPeople, ackAll, ackItem, addNote, deleteDeploy, rescheduleDeploy, saveDeploy, setDeployOutcome, closeItem, createItem, deleteNote, editItem, editNote, findOpenByTicket, importRows, reopenItem, resumeItem, setExtra, setPending } from './ops';
 import { hoText, xlsxSheets } from './export';
 import { demoData } from './demo';
 import { diffRows, sheetsStore } from './store';
@@ -617,5 +617,25 @@ describe('schedule editing', () => {
 
   it('does nothing when the source week is empty', () => {
     expect(generateNextWeek(emptyDB(), '2026-10-07', 'Me')).toBeNull();
+  });
+});
+
+describe('schedule import', () => {
+  it('adds new rows, skips existing, ignores untracked shifts, counts bad rows', () => {
+    const db = emptyDB();
+    const rows = [
+      { date: '2026-10-05', shift: 'S1', name: 'Amy' },
+      { date: '2026-10-05', shift: 's1', name: ' Zed  Q ' },
+      { date: '2026-10-05', shift: 'CM', name: 'Boss' },
+      { date: '2026-10-10', shift: 'S1', name: 'off' },
+      { date: '05/10/2026', shift: 'S1', name: 'Bad' },
+      { date: '2026-10-05', shift: 'S9', name: 'Bad' },
+      { date: '2026-10-05', shift: 'S2', name: '' },
+    ];
+    expect(importSchedule(db, rows, 'Me')).toEqual({ added: 3, existing: 0, ignored: 1, invalid: 3 });
+    expect(peopleOn(db, '2026-10-05', 'S1')).toEqual(['Amy', 'Zed Q']);
+    expect(isOffDay(db, '2026-10-10', 'S1')).toBe(true);
+    expect(importSchedule(db, rows, 'Me')).toMatchObject({ added: 0, existing: 3 });
+    expect(db.schedule).toHaveLength(3);
   });
 });

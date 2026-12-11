@@ -310,3 +310,37 @@ export function generateNextWeek(db: DB, from: string, author: string): string |
   for (const [date, shift, names] of plan) setShiftPeople(db, date, shift, names, author);
   return tgt[0];
 }
+
+export interface ScheduleImport {
+  added: number;
+  existing: number; // already in the schedule, left as they are
+  ignored: number; // shifts the app doesn't track (e.g. Change Management)
+  invalid: number; // bad date, unknown shift or no name
+}
+
+/**
+ * Add schedule rows from a CSV (columns date, shift, name; an id column is optional). Nothing is deleted or changed:
+ * rows already there are skipped, so importing the same file twice is harmless.
+ */
+export function importSchedule(db: DB, rows: { date?: string; shift?: string; name?: string }[], author: string): ScheduleImport {
+  const res: ScheduleImport = { added: 0, existing: 0, ignored: 0, invalid: 0 };
+  const have = new Set(db.schedule.map((r) => r.id));
+  const at = wibIso();
+  for (const r of rows) {
+    const date = (r.date ?? '').trim();
+    const shift = (r.shift ?? '').trim().toUpperCase();
+    const name = (r.name ?? '').trim().replace(/\s+/g, ' ');
+    if (shift === 'CM' || shift === 'PM') res.ignored++;
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || !['S1', 'S2', 'S3', 'OFFICE'].includes(shift) || !name) res.invalid++;
+    else {
+      const id = `${date}|${shift}|${name.toUpperCase() === 'OFF' ? 'OFF' : name}`;
+      if (have.has(id)) res.existing++;
+      else {
+        have.add(id);
+        db.schedule.push({ id, date, shift, name: name.toUpperCase() === 'OFF' ? 'OFF' : name, updated_by: author, updated_at: at });
+        res.added++;
+      }
+    }
+  }
+  return res;
+}
