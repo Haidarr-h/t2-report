@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppCtx, type Ctx } from './context';
 import { accessToken, googleConfigured, lastUser, renewSoon, SHEET_ID, signOut, watchOtherTabs, type GoogleUser } from './lib/google';
-import { localStore, sheetsStore, SheetsError, type Store } from './lib/store';
+import { APPS_SCRIPT_URL, appsScriptConfigured, appsScriptStore, localStore, sheetsStore, SheetsError, type Store } from './lib/store';
 import { ConflictError, SaveStopped } from './lib/merge';
 import { DuplicateError } from './lib/ops';
 import { demoData } from './lib/demo';
 import { notifyOn, setNotifyOn, showReminders, takeNewlyDue } from './lib/notify';
+import { parseNewIssueHash, type IssuePrefill } from './lib/quickParse';
 import type { Period } from './lib/selectors';
 import { getTheme, setTheme, type ThemePref } from './lib/theme';
 import type { DB } from './lib/types';
@@ -31,7 +32,7 @@ type Route = { page: Page | 'import'; view: View; period: Period };
 
 /** #dashboard | #work-items | #work-items/<view> | #work-items/closed/<period> | #deploys | #schedule | #notes | #import */
 function readRoute(): Route {
-  const [p, v, t] = location.hash.slice(1).split('/');
+  const [p, v, t] = location.hash.slice(1).split('?')[0].split('/');
   const page = p === 'work-items' ? 'work-items' : p === 'notes' ? 'notes' : p === 'deploys' ? 'deploys' : p === 'schedule' ? 'schedule' : p === 'import' ? 'import' : 'dashboard';
   const view = (VIEWS as string[]).includes(v) ? (v as View) : 'open';
   const period = (PERIODS as string[]).includes(t) ? (t as Period) : 'all';
@@ -40,8 +41,10 @@ function readRoute(): Route {
 
 type Auth = { state: 'signed-in'; user: GoogleUser | null } | { state: 'signed-out'; expired: boolean; error?: string };
 
+const useGoogleOAuth = googleConfigured && !appsScriptConfigured;
+
 function initialAuth(): Auth {
-  if (!googleConfigured) return { state: 'signed-in', user: null }; // local demo mode
+  if (!useGoogleOAuth) return { state: 'signed-in', user: null }; // apps-script or local demo mode
   const u = lastUser();
   return u && accessToken() ? { state: 'signed-in', user: u } : { state: 'signed-out', expired: !!u };
 }
@@ -58,6 +61,7 @@ export default function App() {
   const [route, setRoute] = useState(readRoute);
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [prefill, setPrefill] = useState<IssuePrefill | null>(() => parseNewIssueHash(location.hash));
   const [creating, setCreating] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -78,10 +82,21 @@ export default function App() {
 
   const signedIn = auth.state === 'signed-in';
   const user = signedIn ? auth.user : null;
-  const store: Store = useMemo(() => (googleConfigured ? sheetsStore(SHEET_ID, accessToken) : localStore()), []);
+  const store: Store = useMemo(
+    () => (appsScriptConfigured ? appsScriptStore(APPS_SCRIPT_URL) : googleConfigured ? sheetsStore(SHEET_ID, accessToken) : localStore()),
+    [],
+  );
 
   useEffect(() => {
     const onHash = () => {
+      const pre = parseNewIssueHash(location.hash);
+      if (pre) {
+        setPrefill(pre);
+        setCreating(true);
+        history.replaceState(null, '', '#work-items');
+        setRoute(readRoute());
+        return;
+      }
       const next = readRoute();
       if (notesDirty.current && next.page !== 'notes') {
         const target = location.hash;
@@ -98,6 +113,14 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  // Open prefilled New Issue modal once signed in and data is loaded.
+  useEffect(() => {
+    if (!signedIn || !db || !prefill) return;
+    setCreating(true);
+    if (parseNewIssueHash(location.hash)) history.replaceState(null, '', '#work-items');
+    setRoute(readRoute());
+  }, [signedIn, db, prefill]);
+
   /** Session expired → sign-in bar. No access → the sign-in screen, or only a message when already working (so nothing typed is lost). */
   const handleError = useCallback((e: unknown, what: string) => {
     if (e instanceof SheetsError && e.status === 401) return expire();
@@ -110,7 +133,7 @@ export default function App() {
 
   const reload = useCallback(async () => {
     if (!signedIn) return;
-    if (googleConfigured && !accessToken()) return expire();
+    if (useGoogleOAuth && !accessToken()) return expire();
     const o = order.current;
     const no = ++o.loads;
     const saved = o.saved;
@@ -133,7 +156,7 @@ export default function App() {
 
   // Demo mode while developing: start with sample data instead of an empty app.
   useEffect(() => {
-    if (googleConfigured || !import.meta.env.DEV || !db || db.items.length || db.deploys.length || db.extras.length) return;
+    if (appsScriptConfigured || googleConfigured || !import.meta.env.DEV || !db || db.items.length || db.deploys.length || db.extras.length) return;
     store.mutate((d) => void Object.assign(d, demoData('Local user'))).then(setDb);
   }, [db, store]);
 
@@ -157,7 +180,7 @@ export default function App() {
 
   // Signed in again in another tab: this one can go on too.
   useEffect(() => {
-    if (!googleConfigured) return;
+    if (!useGoogleOAuth) return;
     return watchOtherTabs((u) => {
       if (loaded.current) {
         setExpired(false);
@@ -168,7 +191,7 @@ export default function App() {
 
   // Renew the Google token shortly before it expires. Only on a click (never while typing), because it opens a popup.
   useEffect(() => {
-    if (!signedIn || !googleConfigured) return;
+    if (!signedIn || !useGoogleOAuth) return;
     const renew = (e: MouseEvent) => {
       if ((e.target as Element).closest('input, textarea, select, label')) return; // about to type or pick something
       renewSoon().then((ok) => ok && setExpired(false));
@@ -254,7 +277,7 @@ export default function App() {
               <button className="primary" onClick={refresh} disabled={refreshing}>
                 {refreshing ? 'Loading…' : 'Try again'}
               </button>
-              {googleConfigured && (
+              {useGoogleOAuth && (
                 <button className="ghost" onClick={doSignOut}>
                   Sign out
                 </button>
@@ -357,7 +380,7 @@ export default function App() {
             </button>
           </header>
 
-          {!googleConfigured && (
+          {!appsScriptConfigured && !googleConfigured && (
             <div className="banner warn page-banner demo-banner">
               <span className="grow">Local demo mode: Google sign-in isn't configured, so data is saved in this browser only.</span>
               <button className="small" onClick={() => (db.items.length ? setResetting(true) : loadSample())}>
@@ -392,8 +415,10 @@ export default function App() {
       {exporting && <ExportDialog onClose={() => setExporting(false)} />}
       {creating && (
         <IssueForm
+          initial={prefill ?? undefined}
           onClose={(id) => {
             setCreating(false);
+            setPrefill(null);
             if (id) setOpenId(id);
           }}
         />

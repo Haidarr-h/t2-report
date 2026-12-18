@@ -25,6 +25,25 @@ Without `.env`, the app runs in local demo mode (browser storage only).
 
 One-time import of old CSV data: open `#import` in the app and pick `items.csv` and `notes.csv`.
 
+## Quick input & Apps Script auto-input (optional)
+
+1. **Paste WA / email & deep links:** In **New issue**, click **Paste WA / email** to parse a forwarded WhatsApp handover line or email header (`Subject`, `From` / `Raised by`, and ticket IDs such as `INCM-...`, `CRQ...`, `RADAR #...`, or Jira keys). You can also open `#new-issue?subject=...&ticket=...&raised_by=...` to prefill the modal.
+2. **Apps Script Web App ([`docs/apps-script-auto-input.gs`](docs/apps-script-auto-input.gs)):**
+   - Open your Google Sheet → **Extensions → Apps Script**, paste `docs/apps-script-auto-input.gs` into `Code.gs`, and set `T2_WEBHOOK_SECRET` in **Project Settings → Script Properties**.
+   - **Deploy → New deployment → Web app** (*Execute as: Me*, *Who has access: Anyone*).
+   - **Optional web mode:** Setting `VITE_APPS_SCRIPT_URL` in `.env` switches the web app to sync through the Apps Script Web App without Google Sign-In. Leave `VITE_APPS_SCRIPT_URL` empty to keep standard Google OAuth (`sheetsStore`).
+3. **Auto-push script ([`scripts/t2_auto_push.py`](scripts/t2_auto_push.py)):**
+   - Filters brand-new L2 raise emails (`is_new_raise`, skipping `Re:`/`Fwd:` replies and existing threads) and posts them idempotently to the Apps Script webhook.
+   - Required environment variables (via shell env or `.env` / `T2_ENV_FILE`):
+     - `T2_APPS_SCRIPT_URL` — deployed Apps Script Web App URL
+     - `T2_APPS_SCRIPT_SECRET` — must match `T2_WEBHOOK_SECRET` in Apps Script
+     - `T2_STATE_FILE` *(optional)* — path to store pushed email UIDs (default: `~/.cache/t2-report/pushed_uids.json`)
+   - Usage from Python:
+     ```python
+     import t2_auto_push
+     result = t2_auto_push.push_new_raises(data)  # data = {"new_l2_emails": [...]}
+     ```
+
 ## Run
 
 ```bash

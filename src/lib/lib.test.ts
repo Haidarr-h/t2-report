@@ -8,6 +8,7 @@ import { shortName, leaveOn, workingOn, closedIn, followUp, isDeployClosed, isOf
 import { ackWindowStart, shiftAt, wibIso } from './shift';
 import { emptyDB, mutateDB, type Backend } from './storage';
 import { ConflictError, SaveStopped } from './merge';
+import { extractTicket, parseEmailSnippet, parseNewIssueHash } from './quickParse';
 import { TABLES, type DB } from './types';
 
 const WIB_8_DEC_10AM = Date.parse('2026-12-08T10:00:00+07:00');
@@ -988,5 +989,45 @@ describe('second check fixes', () => {
     generateNextWeek(db, '2026-10-07', 'Me');
     const on = (d: string) => ['S1', 'S2', 'S3'].map((s) => peopleOn(db, d, s).join()).join('|');
     expect(['2026-10-12', '2026-10-13', '2026-10-17', '2026-10-18'].map(on)).toEqual(['B|C|A', 'B|C|A', '|C|', 'B||']);
+  });
+});
+
+describe('quickParse', () => {
+  it('extracts INCM, CRQ, RADAR, and Jira ticket IDs', () => {
+    expect(extractTicket('[Alert] High CPU | incm-20261214-00001234')).toBe('INCM-20261214-00001234');
+    expect(extractTicket('Deploy CRQ000000012345 tomorrow')).toBe('CRQ000000012345');
+    expect(extractTicket('[RADAR #98765] Latency spike')).toBe('RADAR #98765');
+    expect(extractTicket('Jira DTH-52 follow up')).toBe('DTH-52');
+    expect(extractTicket('No ticket here')).toBe('');
+  });
+
+  it('parses #new-issue?... deep-link parameters and auto-extracts ticket', () => {
+    expect(parseNewIssueHash('#work-items/open')).toBeNull();
+    expect(parseNewIssueHash('#new-issue?subject=%5BAlert%5D%20Disk%20full%20%7C%20INCM-20261214-00009999&raised_by=Raihan')).toEqual({
+      subject: '[Alert] Disk full | INCM-20261214-00009999',
+      ticket: 'INCM-20261214-00009999',
+      raisedBy: 'Raihan',
+    });
+  });
+
+  it('parses WhatsApp HO-EMAIL format and plain email headers', () => {
+    const wa = [
+      '*1. Muhammad Suhairi*  |  14/12 10:15',
+      '*Subject:* [Alert] Pod OOMKilled | INCM-20261214-00004321  [protected]',
+      '*Note:* Need restart check',
+      '> Hi team, please check',
+    ].join('\n');
+    expect(parseEmailSnippet(wa)).toEqual({
+      subject: '[Alert] Pod OOMKilled | INCM-20261214-00004321',
+      ticket: 'INCM-20261214-00004321',
+      raisedBy: 'Muhammad Suhairi',
+    });
+
+    const email = 'From: "Sari Dewi" <sari@idstar.group>\nSubject: Re: Fwd: [RCA] Timeout DB | CRQ000000099999';
+    expect(parseEmailSnippet(email)).toEqual({
+      subject: '[RCA] Timeout DB | CRQ000000099999',
+      ticket: 'CRQ000000099999',
+      raisedBy: 'Sari Dewi',
+    });
   });
 });
