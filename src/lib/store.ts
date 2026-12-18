@@ -224,3 +224,62 @@ export function sheetsStore(spreadsheetId: string, getToken: () => string | null
     },
   };
 }
+
+// ---------- Apps Script Web App ----------
+
+export const APPS_SCRIPT_URL: string = import.meta.env.VITE_APPS_SCRIPT_URL ?? '';
+export const appsScriptConfigured = !!APPS_SCRIPT_URL;
+
+export function appsScriptStore(url: string): Store {
+  async function request<T = unknown>(init?: RequestInit): Promise<T> {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { ...init, signal: stop.signal });
+      if (!res.ok) throw new SheetsError(res.status, `Apps Script error (HTTP ${res.status})`);
+      const data = (await res.json()) as { ok?: boolean; error?: string } & T;
+      if (!data.ok) throw new Error(data.error || 'Apps Script request failed');
+      return data;
+    } catch (e) {
+      if (stop.signal.aborted) throw new Error('Apps Script did not answer within 30 seconds. Check your connection and try again.');
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    kind: 'sheets',
+    async load() {
+      const res = await request<{ db: DB }>();
+      return res.db;
+    },
+    async mutate(fn) {
+      const db = await this.load();
+      const before = structuredClone(db);
+      fn(db);
+
+      const diffs: Partial<Record<Table, TableDiff<unknown>>> = {};
+      let hasChanges = false;
+      for (const t of Object.keys(TABLES) as Table[]) {
+        const d = diffRows(
+          before[t] as unknown as { id: string }[],
+          db[t] as unknown as { id: string }[],
+          TABLES[t].cols,
+        );
+        if (d.updates.length || d.appends.length || d.deletes.length) {
+          diffs[t] = d;
+          hasChanges = true;
+        }
+      }
+      if (!hasChanges) return db;
+
+      const res = await request<{ db?: DB }>({
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'sync', diffs }),
+      });
+      return res.db ?? db;
+    },
+  };
+}

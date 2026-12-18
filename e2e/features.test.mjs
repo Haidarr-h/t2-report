@@ -75,5 +75,25 @@ await step('marks', async () => {
   await p.click('text=Mark what changed this shift');
   await w();
   ok('can be switched off', !(await text()).includes('[UPDATED]'));
+  await p.keyboard.press('Escape');
+  await w();
+});
+
+await step('quick input (#new-issue and paste)', async () => {
+  await p.evaluate(() => (location.hash = 'new-issue?subject=' + encodeURIComponent('[Alert] Deep link test | INCM-20261214-00007777') + '&raised_by=Suhairi'));
+  await w();
+  ok('opens prefilled modal', (await p.inputValue('.modal input >> nth=0')) === '[Alert] Deep link test | INCM-20261214-00007777');
+  ok('prefills ticket', (await p.inputValue('.modal input >> nth=1')) === 'INCM-20261214-00007777');
+  ok('prefills raised_by', (await p.inputValue('.modal input >> nth=2')) === 'Suhairi');
+  await p.click('button:has-text("Paste WA / email")');
+  await w();
+  await p.fill('.modal textarea', '*2. Andi* | 14/12 11:00\n*Subject:* [Finding] Memory leak | INCM-20261214-00008888');
+  await w();
+  ok('paste updates subject', (await p.inputValue('.modal input >> nth=0')) === '[Finding] Memory leak | INCM-20261214-00008888');
+  ok('paste updates ticket', (await p.inputValue('.modal input >> nth=1')) === 'INCM-20261214-00008888');
+  ok('paste updates raised_by', (await p.inputValue('.modal input >> nth=2')) === 'Andi');
+  await p.click('button:has-text("Create issue")');
+  await w(500);
+  ok('creates issue and opens drawer', (await p.innerText('.drawer h2')).includes('Memory leak'));
 });
 await finish();
